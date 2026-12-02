@@ -97,6 +97,7 @@ gpui_kit::actions!(
         ToggleShelf,
         ToggleFullscreen,
         ToggleAlwaysOnTop,
+        OpenBinder,
         ToggleCompactOverlay,
         GoToFolderAlias,
         RotateRight,

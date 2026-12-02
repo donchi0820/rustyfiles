@@ -72,6 +72,8 @@ fn commands() -> Vec<Cmd> {
         cmd!("Rafı göster/gizle", "", L::Inbox, ToggleShelf),
         cmd!("Tam ekran", "F11", L::Maximize, ToggleFullscreen),
         cmd!("Her zaman üstte", "", L::Pin, ToggleAlwaysOnTop),
+        // (this fork: the binder's window, `virtual_window`)
+        Cmd { label: crate::i18n::fork("Binder", "バインダー"), keys: "", icon: L::Library, action: || Box::new(OpenBinder) },
         cmd!("Kompakt görünüm", "", L::PictureInPicture2, ToggleCompactOverlay),
         cmd!("Klasör takma adına git", "@", L::AtSign, GoToFolderAlias),
         cmd!("Geçmiş klasörlerde ara", "Ctrl+P", L::Clock, SearchFolderHistory),

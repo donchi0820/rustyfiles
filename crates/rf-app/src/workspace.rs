@@ -5737,6 +5737,25 @@ impl Workspace {
                 &["folder-downloads", "user-downloads"],
             ));
         }
+        // the binder's window (this fork: `virtual_window`; a prototype, so a plain row and none on the rail)
+        if !rail {
+            col = col.child(
+                h_flex()
+                    .id("sb-binder")
+                    .flex_shrink_0()
+                    .gap_2()
+                    .items_center()
+                    .px_2()
+                    .py_1()
+                    .rounded(theme::RADIUS_SM)
+                    .text_sm()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(p.hover))
+                    .child(Icon::new(L::Library).size(px(16.)).text_color(p.accent))
+                    .child(crate::i18n::fork("Binder", "バインダー"))
+                    .on_click(cx.listener(|_, _, _, cx| crate::virtual_window::open(cx))),
+            );
+        }
         // (it can be left out, Settings › Appearance › Sidebar sections: discussion 720)
         col = col.when(shown("recycle"), |col| col.child(self.sidebar_item(
             "sb-recycle".into(),
@@ -7470,6 +7489,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ToggleShelf, _, cx| this.toggle_shelf(cx)))
             .on_action(cx.listener(|_, _: &ToggleFullscreen, window, _| window.toggle_fullscreen()))
             .on_action(cx.listener(|this, _: &ToggleAlwaysOnTop, window, _| this.toggle_always_on_top(window)))
+            .on_action(cx.listener(|_, _: &OpenBinder, _, cx| crate::virtual_window::open(cx)))
             .on_action(cx.listener(|this, _: &ToggleCompactOverlay, window, cx| this.toggle_compact(window, cx)))
             .on_action(cx.listener(|this, _: &GoToFolderAlias, window, cx| {
                 // Files: the address box opens with "@" and lists the aliases

@@ -64,6 +64,8 @@ mod places;
 mod settings;
 // (this fork: the sidebar as its user arranges it)
 mod sidebar_order;
+mod virtual_folders;
+mod virtual_window;
 mod settings_merge;
 mod shellless;
 pub mod shell;
