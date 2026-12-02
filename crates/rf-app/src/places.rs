@@ -69,6 +69,28 @@ mod pin_label_tests {
     }
 }
 
+/// The drives in the order the user dragged them to in the sidebar (`sidebar_item_order["drives"]`); the others after them.
+fn in_saved_order(drives: Vec<Drive>, cx: &gpui_kit::App) -> Vec<Drive> {
+    match cx.global::<crate::settings::Settings>().sidebar_item_order.get("drives") {
+        Some(order) => crate::sidebar_order::ordered(drives, order, drive_key),
+        None => drives,
+    }
+}
+
+/// How a drive is named in the saved order of the rows.
+pub fn drive_key(d: &Drive) -> String {
+    crate::sidebar_order::key_of(&d.root.to_string_lossy())
+}
+
+/// The name a cloud place is shown with: the user's own name for the drive when the place is a drive's root (a Google Drive
+/// volume), else its title.
+pub fn cloud_title(c: &Pinned) -> String {
+    match crate::settings_view::drive_letter(&c.path).and_then(|l| Some((crate::sidebar_order::label_of(l)?, l))) {
+        Some((label, letter)) => crate::sidebar_order::labelled(&label, letter),
+        None => crate::i18n::td(&c.title),
+    }
+}
+
 /// Whether the drive is a Google Drive for desktop volume: it is listed with the cloud places, not with the drives.
 pub fn is_google_drive(d: &Drive) -> bool {
     d.kind != DriveKind::Network && is_google_drive_volume(&d.label, &d.fs)
@@ -131,6 +153,10 @@ mod google_drive_tests {
 }
 
 pub fn drive_name(d: &Drive) -> String {
+    // the user's own name for it comes first (this fork: `sidebar_order`, the drive's menu in the sidebar)
+    if let Some(label) = crate::sidebar_order::label_of(d.letter) {
+        return crate::sidebar_order::labelled(&label, d.letter);
+    }
     if d.label.is_empty() {
         let kind = match d.kind {
             DriveKind::Removable => crate::t!("USB Sürücü"),
@@ -485,6 +511,12 @@ pub struct Places {
 }
 
 impl Places {
+    /// The drives again in the order the user dragged them to (after a drop in the sidebar): the folder tree and Home follow.
+    pub fn reorder_drives(&mut self, cx: &mut Context<Self>) {
+        self.drives = in_saved_order(std::mem::take(&mut self.drives), cx);
+        cx.notify();
+    }
+
     pub fn new(cx: &mut Context<Self>) -> Self {
         let mut this =
             Self {
@@ -708,7 +740,7 @@ impl Places {
             let pin_names = cx.background_spawn(async move { rf_win::localized::warm(pin_paths) });
             let _ = this.update(cx, |p, cx| {
                 p.pinned = pinned;
-                p.drives = drives;
+                p.drives = in_saved_order(drives, cx);
                 p.libraries = libraries;
                 p.network = network;
                 p.loaded = true;

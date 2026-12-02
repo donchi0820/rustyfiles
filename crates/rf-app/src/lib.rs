@@ -62,6 +62,8 @@ mod nav_touch;
 mod ui_stall;
 mod places;
 mod settings;
+// (this fork: the sidebar as its user arranges it)
+mod sidebar_order;
 mod settings_merge;
 mod shellless;
 pub mod shell;

@@ -594,6 +594,26 @@ pub struct Settings {
     pub explorer_sidebar_width: Option<f32>,
     /// Sidebar sections the user turned off ("drives", "cloud", "libraries", "network", "tags").
     pub sidebar_hidden: Vec<String>,
+    /// This fork's own, all empty until the user arranges the sidebar (`crate::sidebar_order`). The sections in the order the
+    /// user dragged them to ("tags", "cloud" ...); one not named keeps its usual place after them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sidebar_order: Vec<String>,
+    /// The sections folded by a click on their heading ("pins" too); they stay folded over a restart.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sidebar_collapsed: Vec<String>,
+    /// The rows of a section in the order the user dragged them to, by section ("drives" → ["d:\\", "c:\\"]). The drives'
+    /// order holds wherever the drives are listed.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub sidebar_item_order: std::collections::BTreeMap<String, Vec<String>>,
+    /// The user's own names for the sections' headings, by section.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub sidebar_section_names: std::collections::BTreeMap<String, String>,
+    /// The colour behind a section's heading, by section: a name of `sidebar_order::COLORS` or "#RRGGBB".
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub sidebar_section_colors: std::collections::BTreeMap<String, String>,
+    /// The user's own names for the drives, by letter ("G" → "Company"): shown as "Company (G:)" wherever the drive is named.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub drive_labels: std::collections::BTreeMap<String, String>,
     /// The sidebar's text size, percent of the usual like `text_percent` (87, 93, 100 or 112); 0 = the same as the window's
     /// (issue 266: the sidebar denser without the rest of the window changing).
     #[serde(skip_serializing_if = "is_zero_u16")]
@@ -1261,6 +1281,12 @@ impl Default for Settings {
             sidebar_compact: false,
             explorer_sidebar_width: None,
             sidebar_hidden: Vec::new(),
+            sidebar_order: Vec::new(),
+            sidebar_collapsed: Vec::new(),
+            sidebar_item_order: Default::default(),
+            sidebar_section_names: Default::default(),
+            sidebar_section_colors: Default::default(),
+            drive_labels: Default::default(),
             drive_places: Vec::new(),
             drive_place_icons: Vec::new(),
             home_hidden: Vec::new(),
@@ -1909,6 +1935,7 @@ impl Settings {
         rf_win::shell::set_terminal(&self.terminal_path);
         rf_win::git_program::set(&self.git_path);
         rf_win::drives::set_hidden(rf_win::drives::mask_of_letters(&self.hidden_drives));
+        crate::sidebar_order::set_labels(&self.drive_labels);
         // (a text that is no colour is no colour: Windows' accent)
         rf_win::accent::set_override(rf_win::accent::parse_hex(&self.accent_color));
         crate::background::sync_tray(self.run_in_background);

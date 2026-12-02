@@ -57,6 +57,74 @@ impl Render for PinDrag {
     }
 }
 
+/// Payload while a row of a sidebar section, or a section by its heading, is dragged to another place (this fork:
+/// `crate::sidebar_order`). `section` is the group the row belongs to ([`SECTION_GROUP`] for the sections themselves): a row
+/// is only dropped among its own.
+#[derive(Clone)]
+struct OrderDrag {
+    section: &'static str,
+    ix: usize,
+    /// Identity of the dragged row in the saved order (indices of the drawn list can be stale).
+    key: String,
+    title: SharedString,
+}
+
+/// The group of the sections themselves in an [`OrderDrag`].
+const SECTION_GROUP: &str = "sections";
+
+impl Render for OrderDrag {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let p = Palette::for_window(window);
+        div()
+            .px_3()
+            .py_1p5()
+            .rounded(theme::RADIUS)
+            .bg(p.card_bg)
+            .border_1()
+            .border_color(p.accent)
+            .text_sm()
+            .text_color(p.text)
+            .shadow_md()
+            .child(self.title.clone())
+    }
+}
+
+/// A section's heading as it is shown: the name its user gave it, else its own.
+fn section_title(key: &str, names: &std::collections::BTreeMap<String, String>) -> SharedString {
+    if let Some(name) = names.get(key).and_then(|n| crate::sidebar_order::clean_label(n)) {
+        return name.into();
+    }
+    match key {
+        "pins" => t!("Sabitlenenler"),
+        "drives" => t!("Sürücüler"),
+        "devices" => t!("Cihazlar"),
+        "cloud" => t!("Bulut ve Linux"),
+        "libraries" => t!("Kütüphaneler"),
+        "network" => t!("Ağ"),
+        _ => t!("Etiketler"),
+    }
+    .into()
+}
+
+/// The colour behind a section's heading, when its user gave it one: thinned out, so that the words on it stay readable.
+fn section_fill(key: &str, colors: &std::collections::BTreeMap<String, String>) -> Option<Hsla> {
+    let c: Hsla = gpui_kit::rgb(crate::sidebar_order::color_of(colors.get(key)?)?).into();
+    Some(c.opacity(0.35))
+}
+
+/// The element id of a row's drag wrapper, by section.
+fn order_id(section: &str) -> &'static str {
+    match section {
+        "drives" => "sb-ord-drives",
+        "drive_places" => "sb-ord-drive-places",
+        "devices" => "sb-ord-devices",
+        "cloud" => "sb-ord-cloud",
+        "libraries" => "sb-ord-libraries",
+        "network" => "sb-ord-network",
+        _ => "sb-ord-tags",
+    }
+}
+
 /// Payload while a tab is dragged (reordering).
 #[derive(Clone)]
 struct TabDrag {
@@ -3151,6 +3219,226 @@ impl Workspace {
 
     /// Reorders pinned entries (drag & drop in the sidebar); persisted as the user's pin list.
     /// By path, not index: the drawn list may still show the order from before a previous drag.
+    /// A section's heading on the full sidebar: a click folds the section, the right button opens its menu (name, colour), and
+    /// it is dragged onto another heading to move the section there. `base` is the heading as drawn; on the rail it is a line
+    /// and stays one.
+    #[allow(clippy::too_many_arguments)]
+    fn section_heading(&self, key: &'static str, ix: usize, base: Div, rail: bool, explorer_look: bool, accent: Hsla, cx: &mut Context<Self>) -> AnyElement {
+        if rail {
+            return base.into_any_element();
+        }
+        let title = {
+            let s = cx.global::<crate::settings::Settings>();
+            section_title(key, &s.sidebar_section_names)
+        };
+        let drag = OrderDrag { section: SECTION_GROUP, ix, key: key.to_string(), title };
+        div()
+            .id(("sb-section", ix))
+            .when(explorer_look, |d| d.flex_shrink_0())
+            .cursor_pointer()
+            .child(base)
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(key, cx)))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.section_menu(key, window, cx);
+                }),
+            )
+            .on_drag(drag, |d: &OrderDrag, _, _, cx| cx.new(|_| d.clone()))
+            .drag_over::<OrderDrag>(move |s, d: &OrderDrag, _, _| {
+                // moving down inserts after the target, moving up before it
+                if d.section != SECTION_GROUP || d.ix == ix {
+                    s
+                } else if d.ix < ix {
+                    s.border_b_2().border_color(accent)
+                } else {
+                    s.border_t_2().border_color(accent)
+                }
+            })
+            .on_drop(cx.listener(move |this, d: &OrderDrag, _, cx| {
+                if d.section == SECTION_GROUP {
+                    this.move_section(&d.key, key, cx);
+                }
+            }))
+            .into_any_element()
+    }
+
+    /// A row of a section, to be dragged onto another row of the same section and take its place. `keys` are the section's
+    /// rows as drawn now, in their order.
+    #[allow(clippy::too_many_arguments)]
+    fn order_wrap(
+        &self,
+        section: &'static str,
+        ix: usize,
+        key: String,
+        title: String,
+        keys: std::rc::Rc<Vec<String>>,
+        row: AnyElement,
+        accent: Hsla,
+        explorer_look: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let drag = OrderDrag { section, ix, key: key.clone(), title: title.into() };
+        div()
+            .id((order_id(section), ix))
+            .when(explorer_look, |d| d.flex_shrink_0())
+            .on_drag(drag, |d: &OrderDrag, _, _, cx| cx.new(|_| d.clone()))
+            .drag_over::<OrderDrag>(move |s, d: &OrderDrag, _, _| {
+                if d.section != section || d.ix == ix {
+                    s
+                } else if d.ix < ix {
+                    s.border_b_2().border_color(accent)
+                } else {
+                    s.border_t_2().border_color(accent)
+                }
+            })
+            .on_drop(cx.listener(move |this, d: &OrderDrag, _, cx| {
+                if d.section == section {
+                    this.move_row(section, &keys, &d.key, &key, cx);
+                }
+            }))
+            .child(row)
+            .into_any_element()
+    }
+
+    /// The row `from` of `section` was dropped on its row `to`: the new order is kept. Rows the saved order names and that
+    /// are not drawn now (a drive that is away) stay in it, after the drawn ones.
+    fn move_row(&mut self, section: &'static str, keys: &[String], from: &str, to: &str, cx: &mut Context<Self>) {
+        let Some(mut order) = crate::sidebar_order::moved(keys.to_vec(), from, to) else { return };
+        crate::settings::update(cx, move |s| {
+            for old in s.sidebar_item_order.get(section).into_iter().flatten() {
+                if !order.contains(old) {
+                    order.push(old.clone());
+                }
+            }
+            s.sidebar_item_order.insert(section.to_string(), order);
+        });
+        // (the drives are in this order wherever they are listed: the folder tree, Home)
+        if section == "drives" {
+            self.places.update(cx, |p, cx| p.reorder_drives(cx));
+        }
+        cx.notify();
+    }
+
+    /// The section `from` was dropped on the heading of `to`.
+    fn move_section(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        let now: Vec<String> = crate::sidebar_order::section_order(&cx.global::<crate::settings::Settings>().sidebar_order).iter().map(|s| s.to_string()).collect();
+        let Some(order) = crate::sidebar_order::moved(now, from, to) else { return };
+        crate::settings::update(cx, move |s| s.sidebar_order = order);
+        cx.notify();
+    }
+
+    /// A click on a section's heading: folded, or open again. Kept in the settings, so it holds over a restart.
+    fn toggle_section(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        crate::settings::update(cx, |s| s.sidebar_collapsed = crate::sidebar_order::toggled(std::mem::take(&mut s.sidebar_collapsed), key));
+        cx.notify();
+    }
+
+    /// The menu of a section's heading: its name and the colour behind it.
+    fn section_menu(&mut self, key: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::fluent_menu::{Item, Menu, MenuIcon};
+        use crate::i18n::fork;
+        let me = cx.entity().downgrade();
+        let now = cx.global::<crate::settings::Settings>().sidebar_section_colors.get(key).cloned().unwrap_or_default();
+        let mut colors = vec![
+            Item::action(fork("None", "なし"), MenuIcon::None, move |_, cx| {
+                crate::settings::update(cx, |s| {
+                    s.sidebar_section_colors.remove(key);
+                })
+            })
+            .checked(crate::sidebar_order::color_of(&now).is_none()),
+        ];
+        for (name, rgb, en, ja) in crate::sidebar_order::COLORS {
+            colors.push(
+                Item::action(fork(en, ja), MenuIcon::Dot(crate::tags::color(rgb)), move |_, cx| {
+                    crate::settings::update(cx, |s| {
+                        s.sidebar_section_colors.insert(key.to_string(), name.to_string());
+                    })
+                })
+                .checked(now.eq_ignore_ascii_case(name)),
+            );
+        }
+        let items = vec![
+            Item::action(fork("Rename…", "名前を変更…"), MenuIcon::Lucide(L::TextCursorInput), move |w, cx| {
+                let _ = me.update(cx, |ws, cx| ws.rename_section(key, w, cx));
+            }),
+            Item::sub(fork("Background color", "背景色"), MenuIcon::Lucide(L::Palette), colors),
+            Item::Separator,
+            Item::action(fork("Reset name and color", "名前と色を元に戻す"), MenuIcon::Lucide(L::RotateCcw), move |_, cx| {
+                crate::settings::update(cx, |s| {
+                    s.sidebar_section_names.remove(key);
+                    s.sidebar_section_colors.remove(key);
+                })
+            }),
+        ];
+        crate::fluent_menu::show(Menu { quick: Vec::new(), items }, window.mouse_position(), window, cx);
+    }
+
+    /// Asks for a section's name. An empty one brings its own name back.
+    fn rename_section(&mut self, key: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::i18n::fork;
+        let now = section_title(key, &cx.global::<crate::settings::Settings>().sidebar_section_names).to_string();
+        crate::prompt::show(
+            fork("Rename section", "セクション名を変更"),
+            Some(fork("Leave it empty to bring the original name back.", "空にすると元の名前に戻ります。").to_string()),
+            Some((now, String::new())),
+            vec![
+                crate::prompt::Button::new(t!("Kaydet"), crate::prompt::Kind::Primary, move |text, _, cx| {
+                    let name = crate::sidebar_order::clean_label(&text.unwrap_or_default());
+                    crate::settings::update(cx, move |s| match name {
+                        Some(n) => {
+                            s.sidebar_section_names.insert(key.to_string(), n);
+                        }
+                        None => {
+                            s.sidebar_section_names.remove(key);
+                        }
+                    });
+                    Ok(())
+                }),
+                crate::prompt::Button::cancel(),
+            ],
+            window,
+            cx,
+        );
+    }
+
+    /// Asks for the user's own name for the drive at `path` (its root): shown as "name (C:)" wherever the drive is named. An
+    /// empty one brings the volume's name back.
+    fn rename_drive(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::i18n::fork;
+        let Some(letter) = crate::settings_view::drive_letter(&path) else { return };
+        let now = crate::sidebar_order::label_of(letter).unwrap_or_default();
+        let me = cx.entity().downgrade();
+        crate::prompt::show(
+            fork("Change display name", "表示名を変更"),
+            Some(fork("Shown in place of the volume's name. Leave it empty to bring that back.", "ボリューム名の代わりに表示します。空にすると元に戻ります。").to_string()),
+            Some((now, String::new())),
+            vec![
+                crate::prompt::Button::new(t!("Kaydet"), crate::prompt::Kind::Primary, move |text, _, cx| {
+                    let name = crate::sidebar_order::clean_label(&text.unwrap_or_default());
+                    crate::settings::update(cx, move |s| match name {
+                        Some(n) => {
+                            s.drive_labels.insert(letter.to_string(), n);
+                        }
+                        None => {
+                            s.drive_labels.remove(&letter.to_string());
+                        }
+                    });
+                    // (the folder tree's roots and Home are drawn from the places)
+                    let _ = me.update(cx, |ws, cx| {
+                        ws.places.update(cx, |_, cx| cx.notify());
+                        cx.notify();
+                    });
+                    Ok(())
+                }),
+                crate::prompt::Button::cancel(),
+            ],
+            window,
+            cx,
+        );
+    }
+
     fn move_pin(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
         let mut list = self.current_pins(cx);
         let (Some(from), Some(to)) = (list.iter().position(|p| p == from), list.iter().position(|p| p == to)) else {
@@ -3343,6 +3631,9 @@ impl Workspace {
         // a drive can be taken off the lists of places (it comes back from Settings > Files and folders)
         if let Some(letter) = crate::settings_view::drive_letter(&path) {
             let at = items.len() - 2;
+            // the user's own name for the drive (this fork)
+            items.insert(at, Item::action(crate::i18n::fork("Change display name…", "表示名を変更…"), MenuIcon::Lucide(L::TextCursorInput), with(|ws, p, w, cx| ws.rename_drive(p, w, cx))));
+            let at = at + 1;
             items.insert(
                 at,
                 Item::action(t!("Bu sürücüyü gizle"), MenuIcon::Lucide(L::EyeOff), move |_, cx| crate::settings::update(cx, move |s| crate::settings_view::set_drive_hidden(s, letter, true))),
@@ -4792,11 +5083,22 @@ impl Workspace {
         // Accessibility › Visual effects); otherwise the thin one that shows while scrolling, as Explorer's own and our list's (issue
         // 419: it stood there wide whatever that setting said). Not on the rail, which keeps no room for it.
         let classic_bar = explorer_look && !rail && sidebar_scrollable && rf_win::scrollbars::always_shown();
-        let header = |t: &'static str| {
+        // (`fold`: the heading folds its section, and says with an arrow whether it is folded; `fill`: the colour its user gave
+        // it. Both are this fork's: see `section_heading`.)
+        let header = |t: SharedString, fold: Option<bool>, fill: Option<Hsla>| {
             if rail {
                 let d = div().mx_2().my_2().h(px(1.));
                 return if explorer_look { d.flex_shrink_0().bg(section_divider) } else { d.bg(p.divider) };
             }
+            let words = h_flex()
+                .gap_1()
+                .items_center()
+                .children(fold.map(|folded| Icon::new(if folded { L::ChevronRight } else { L::ChevronDown }).size(px(10.)).flex_shrink_0()))
+                .child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(t));
+            let words = match fill {
+                Some(c) => words.px_1().py(px(2.)).rounded(theme::RADIUS_SM).bg(c).text_color(p.text),
+                None => words,
+            };
             let d = div()
                 .px_2()
                 .pt(if compact { px(8.) } else { px(12.) })
@@ -4804,7 +5106,7 @@ impl Workspace {
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text_tertiary)
-                .child(t);
+                .child(words);
             if explorer_look { d.flex_shrink_0() } else { d }
         };
         // the "drop here to pin" row lives as long as a file drag does
@@ -4873,6 +5175,7 @@ impl Workspace {
         // Dropping folders on the header pins them. While files are dragged the header itself says so, in its own place and at its
         // own height. (It was a row of its own under the pins, which came with the drag and pushed everything below it down:
         // what one was aiming at moved. Issue 301.)
+        let pins_folded = !rail && cx.global::<crate::settings::Settings>().sidebar_collapsed.iter().any(|s| s == crate::sidebar_order::PINS);
         let pin_header = if ext_drag && !rail {
             div()
                 .px_2()
@@ -4890,7 +5193,11 @@ impl Workspace {
                         .child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(t!("Sabitlemek için buraya bırakın"))),
                 )
         } else {
-            header(t!("Sabitlenenler"))
+            let (names, colors) = {
+                let s = cx.global::<crate::settings::Settings>();
+                (s.sidebar_section_names.clone(), s.sidebar_section_colors.clone())
+            };
+            header(section_title(crate::sidebar_order::PINS, &names), Some(pins_folded), section_fill(crate::sidebar_order::PINS, &colors))
         };
         head = head.child(
             div()
@@ -4898,6 +5205,19 @@ impl Workspace {
                 .flex_shrink_0()
                 .rounded(theme::RADIUS_SM)
                 .child(pin_header)
+                // a click folds the pinned folders, the right button names and colours the heading (this fork; not on the rail,
+                // whose heading is a line)
+                .when(!rail, |d| {
+                    d.cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_section(crate::sidebar_order::PINS, cx)))
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(|this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.section_menu(crate::sidebar_order::PINS, window, cx);
+                            }),
+                        )
+                })
                 .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(drop_bg))
                 .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.pin_dropped(paths, cx))),
         );
@@ -4908,6 +5228,7 @@ impl Workspace {
             let named: Vec<(String, &std::path::Path)> = pinned.iter().map(|f| (crate::i18n::td(&f.title), f.path.as_path())).collect();
             crate::places::pin_labels(&named)
         };
+        let pinned = if pins_folded { Vec::new() } else { pinned };
         for (i, f) in pinned.into_iter().enumerate() {
             let loc = Location::Path(f.path.clone());
             let active = cur == loc;
@@ -4984,93 +5305,133 @@ impl Workspace {
         }
         shown_elsewhere |= drives.iter().any(|d| cur == Location::Path(d.root.clone()));
         col = self.append_tree(col, &cur, shown_elsewhere, rail, p, cx);
+        // The sections below are drawn in the order their user gave them, each under a heading that folds it, names it and
+        // colours it; their rows can be dragged to another place within their section (this fork: `crate::sidebar_order`).
+        // Each section is made here as a block of its own and the blocks are put into the column in the saved order.
+        let (item_order, folded_sections, section_names, section_colors, section_sequence) = {
+            let s = cx.global::<crate::settings::Settings>();
+            (s.sidebar_item_order.clone(), s.sidebar_collapsed.clone(), s.sidebar_section_names.clone(), s.sidebar_section_colors.clone(), crate::sidebar_order::section_order(&s.sidebar_order))
+        };
+        // (the narrow rail has lines for headings: nothing to click, so nothing is folded there)
+        let is_folded = |k: &str| !rail && folded_sections.iter().any(|f| f == k);
+        let order_of = |k: &str| item_order.get(k).cloned().unwrap_or_default();
+        let section_ix = |k: &str| section_sequence.iter().position(|s| *s == k).unwrap_or(0);
+        let heading_of = |k: &'static str| header(section_title(k, &section_names), Some(is_folded(k)), section_fill(k, &section_colors));
+        let path_key = |p: &Path| crate::sidebar_order::key_of(&p.to_string_lossy());
+        let mut blocks: Vec<(&'static str, Vec<AnyElement>)> = Vec::new();
         // the user's own places of the Drives section, after the drives (issue 408)
         let drive_places: Vec<PathBuf> = if shown("drives") { cx.global::<crate::settings::Settings>().drive_places.clone() } else { Vec::new() };
-        if !drives.is_empty() || !drive_places.is_empty() {
-            col = col.child(header(t!("Sürücüler")));
-        }
+        let drive_places = crate::sidebar_order::ordered(drive_places, &order_of("drive_places"), |p| path_key(p));
         let space_numbers = cx.global::<crate::settings::Settings>().sidebar_drive_space;
-        for (i, d) in drives.into_iter().enumerate() {
-            let loc = Location::Path(d.root.clone());
-            let active = cur == loc;
-            let frac = d.used_fraction();
-            let bar = (d.total > 0).then(|| {
-                let line = div()
-                    .mt(px(5.))
-                    .h(px(2.))
-                    .w_full()
-                    .rounded_full()
-                    .bg(p.pressed)
-                    .child(div().h_full().rounded_full().bg(if frac > 0.9 { p.danger } else { p.accent }).w(relative(frac)));
-                if !space_numbers {
-                    return line.into_any_element();
+        {
+            let mut sec: Vec<AnyElement> = Vec::new();
+            if !drives.is_empty() || !drive_places.is_empty() {
+                sec.push(self.section_heading("drives", section_ix("drives"), heading_of("drives"), rail, explorer_look, accent, cx));
+            }
+            if !is_folded("drives") {
+                let keys = std::rc::Rc::new(drives.iter().map(places::drive_key).collect::<Vec<_>>());
+                for (i, d) in drives.into_iter().enumerate() {
+                    let loc = Location::Path(d.root.clone());
+                    let active = cur == loc;
+                    let frac = d.used_fraction();
+                    let bar = (d.total > 0).then(|| {
+                        let line = div()
+                            .mt(px(5.))
+                            .h(px(2.))
+                            .w_full()
+                            .rounded_full()
+                            .bg(p.pressed)
+                            .child(div().h_full().rounded_full().bg(if frac > 0.9 { p.danger } else { p.accent }).w(relative(frac)));
+                        if !space_numbers {
+                            return line.into_any_element();
+                        }
+                        // (issue 167: "together with the visual size and usage bars, also numbers (example "238/500 GB")")
+                        v_flex()
+                            .w_full()
+                            .child(line)
+                            .child(div().mt(px(2.)).text_xs().text_color(p.text_tertiary).whitespace_nowrap().child(drive_space_text(d.total, d.free)))
+                            .into_any_element()
+                    });
+                    let name = crate::places::drive_name(&d);
+                    let row = self
+                        .sidebar_item(("sb-drive", i).into(), places::drive_icon(&d), p.text_secondary, name.clone(), loc, active, false, bar, p, cx, places::drive_icon_names(d.kind))
+                        .into_any_element();
+                    sec.push(self.order_wrap("drives", i, places::drive_key(&d), name, keys.clone(), row, accent, explorer_look, cx));
                 }
-                // (issue 167: "together with the visual size and usage bars, also numbers (example "238/500 GB")")
-                v_flex()
-                    .w_full()
-                    .child(line)
-                    .child(div().mt(px(2.)).text_xs().text_color(p.text_tertiary).whitespace_nowrap().child(drive_space_text(d.total, d.free)))
-                    .into_any_element()
-            });
-            col = col.child(self.sidebar_item(
-                ("sb-drive", i).into(),
-                places::drive_icon(&d),
-                p.text_secondary,
-                crate::places::drive_name(&d),
-                loc,
-                active,
-                false,
-                bar,
-                p,
-                cx,
-                places::drive_icon_names(d.kind),
-            ));
-        }
-        for (i, path) in drive_places.into_iter().enumerate() {
-            let loc = Location::Path(path.clone());
-            let active = cur == loc;
-            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string_lossy().into_owned());
-            // (a picture of the user's choice, issue 408)
-            let icon = crate::places::drive_place_icon(&path, cx).unwrap_or(L::Folder);
-            col = col.child(self.sidebar_item(
-                ("sb-drive-place", i).into(),
-                icon,
-                theme::kind_color(crate::icons::Category::Folder, p.dark),
-                name,
-                loc,
-                active,
-                false,
-                None,
-                p,
-                cx,
-                crate::icon_theme::FOLDER_NAMES,
-            ));
+                let keys = std::rc::Rc::new(drive_places.iter().map(|p| path_key(p)).collect::<Vec<_>>());
+                for (i, path) in drive_places.into_iter().enumerate() {
+                    let loc = Location::Path(path.clone());
+                    let active = cur == loc;
+                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string_lossy().into_owned());
+                    // (a picture of the user's choice, issue 408)
+                    let icon = crate::places::drive_place_icon(&path, cx).unwrap_or(L::Folder);
+                    let row = self
+                        .sidebar_item(
+                            ("sb-drive-place", i).into(),
+                            icon,
+                            theme::kind_color(crate::icons::Category::Folder, p.dark),
+                            name.clone(),
+                            loc,
+                            active,
+                            false,
+                            None,
+                            p,
+                            cx,
+                            crate::icon_theme::FOLDER_NAMES,
+                        )
+                        .into_any_element();
+                    sec.push(self.order_wrap("drive_places", i, path_key(&path), name, keys.clone(), row, accent, explorer_look, cx));
+                }
+            }
+            blocks.push(("drives", sec));
         }
         // phones and cameras under This PC (issue 49: "The phone also doesn't show up as a location in sidebar"); they are no roots of
         // the folder tree, so they are listed with the tree on too
         let devices = if shown("drives") { self.places.read(cx).devices.clone() } else { Vec::new() };
+        let devices = crate::sidebar_order::ordered(devices, &order_of("devices"), |d| crate::sidebar_order::key_of(&d.parsing));
         if !devices.is_empty() {
-            col = col.child(header(t!("Cihazlar")));
-            for (i, d) in devices.into_iter().enumerate() {
-                let loc = Location::Shell { parsing: d.parsing.clone(), name: d.name.clone() };
-                let active = cur == loc;
-                col = col.child(self.sidebar_item(("sb-dev", i).into(), L::Usb, p.text_secondary, d.name.clone(), loc, active, false, None, p, cx, &["drive-removable-media"]));
+            let mut sec: Vec<AnyElement> = Vec::new();
+            sec.push(self.section_heading("devices", section_ix("devices"), heading_of("devices"), rail, explorer_look, accent, cx));
+            if !is_folded("devices") {
+                let keys = std::rc::Rc::new(devices.iter().map(|d| crate::sidebar_order::key_of(&d.parsing)).collect::<Vec<_>>());
+                for (i, d) in devices.into_iter().enumerate() {
+                    let loc = Location::Shell { parsing: d.parsing.clone(), name: d.name.clone() };
+                    let active = cur == loc;
+                    let row = self
+                        .sidebar_item(("sb-dev", i).into(), L::Usb, p.text_secondary, d.name.clone(), loc, active, false, None, p, cx, &["drive-removable-media"])
+                        .into_any_element();
+                    sec.push(self.order_wrap("devices", i, crate::sidebar_order::key_of(&d.parsing), d.name.clone(), keys.clone(), row, accent, explorer_look, cx));
+                }
             }
+            blocks.push(("devices", sec));
         }
         let cloud = visible_places(self.places.read(cx).cloud.clone(), &cx.global::<crate::settings::Settings>().hidden_places);
+        let cloud = crate::sidebar_order::ordered(cloud, &order_of("cloud"), |c| path_key(&c.path));
         if !cloud.is_empty() && shown("cloud") {
-            col = col.child(header(t!("Bulut ve Linux")));
-            for (i, c) in cloud.into_iter().enumerate() {
-                let loc = Location::Path(c.path.clone());
-                let active = cur == loc;
-                let names: &'static [&'static str] = if c.title.starts_with("WSL:") { &["utilities-terminal", "terminal"] } else { &["folder-cloud", "folder-remote"] };
-                col = col.child(self.sidebar_item(("sb-cloud", i).into(), c.icon, p.accent, crate::i18n::td(&c.title), loc, active, false, None, p, cx, names));
+            let mut sec: Vec<AnyElement> = Vec::new();
+            sec.push(self.section_heading("cloud", section_ix("cloud"), heading_of("cloud"), rail, explorer_look, accent, cx));
+            if !is_folded("cloud") {
+                let keys = std::rc::Rc::new(cloud.iter().map(|c| path_key(&c.path)).collect::<Vec<_>>());
+                for (i, c) in cloud.into_iter().enumerate() {
+                    let loc = Location::Path(c.path.clone());
+                    let active = cur == loc;
+                    let names: &'static [&'static str] = if c.title.starts_with("WSL:") { &["utilities-terminal", "terminal"] } else { &["folder-cloud", "folder-remote"] };
+                    // (a Google Drive volume the user named is shown by that name here too)
+                    let title = crate::places::cloud_title(&c);
+                    let row = self.sidebar_item(("sb-cloud", i).into(), c.icon, p.accent, title.clone(), loc, active, false, None, p, cx, names).into_any_element();
+                    sec.push(self.order_wrap("cloud", i, path_key(&c.path), title, keys.clone(), row, accent, explorer_look, cx));
+                }
             }
+            blocks.push(("cloud", sec));
         }
         let libraries = self.places.read(cx).libraries.clone();
+        let libraries = crate::sidebar_order::ordered(libraries, &order_of("libraries"), |l| path_key(&l.file));
         // Libraries duplicate the pinned folders: off unless turned on in Settings
         if !libraries.is_empty() && cx.global::<crate::settings::Settings>().show_libraries {
-            col = col.child(header(t!("Kütüphaneler")));
+            let mut sec: Vec<AnyElement> = Vec::new();
+            sec.push(self.section_heading("libraries", section_ix("libraries"), heading_of("libraries"), rail, explorer_look, accent, cx));
+            let keys = std::rc::Rc::new(libraries.iter().map(|l| path_key(&l.file)).collect::<Vec<_>>());
+            let libraries = if is_folded("libraries") { Vec::new() } else { libraries };
             for (i, l) in libraries.into_iter().enumerate() {
                 let loc = Location::Library { file: l.file.clone(), name: l.name.clone() };
                 let active = cur == loc;
@@ -5098,56 +5459,75 @@ impl Workspace {
                         .into_any_element()
                 });
                 // (the chevron stands on the row's right, over it: the row's own extra slot is the line under the name)
+                let (lib_key, lib_name) = (path_key(&l.file), l.name.clone());
                 let row = self.sidebar_item(("sb-lib", i).into(), L::Library, p.accent, l.name, loc, active, false, None, p, cx, crate::icon_theme::FOLDER_NAMES);
-                col = col.child(div().relative().child(row).children(toggle.map(|t| div().absolute().right(px(10.)).top_0().bottom_0().flex().items_center().child(t))));
+                let row = div().relative().child(row).children(toggle.map(|t| div().absolute().right(px(10.)).top_0().bottom_0().flex().items_center().child(t))).into_any_element();
+                sec.push(self.order_wrap("libraries", i, lib_key, lib_name, keys.clone(), row, accent, explorer_look, cx));
                 if open {
                     for (j, folder) in l.folders.iter().enumerate() {
                         let floc = Location::Path(folder.clone());
                         let factive = cur == floc;
                         let name = rf_core::history::display_name(folder);
                         let row = self.sidebar_item(("sb-lib-f", i * 1000 + j).into(), L::Folder, p.text_secondary, name, floc, factive, false, None, p, cx, crate::icon_theme::FOLDER_NAMES);
-                        col = col.child(div().pl(px(16.)).child(row));
+                        sec.push(div().pl(px(16.)).child(row).into_any_element());
                     }
                 }
             }
+            blocks.push(("libraries", sec));
         }
         let network = self.places.read(cx).network.clone();
+        let network = crate::sidebar_order::ordered(network, &order_of("network"), |n| path_key(&n.1));
         if shown("network") {
-            col = col.child(header(t!("Ağ")));
-            // Windows' Network folder first: the computers on the network, each opening to its shares (issue 468: "I don't see
-            // Network like in Explorer. I see only network mapped drives")
-            let net = Location::Shell { parsing: rf_win::shellfolder::NETWORK.to_string(), name: t!("Ağ").to_string() };
-            let active = cur == net;
-            col = col.child(self.sidebar_item("sb-net-all".into(), L::Network, p.text_secondary, t!("Ağ").to_string(), net, active, false, None, p, cx, &["network-workgroup", "network-server", "folder-remote"]));
-            for (i, (name, target)) in network.into_iter().enumerate() {
-                let loc = Location::Path(target);
-                let active = cur == loc;
-                col = col.child(self.sidebar_item(("sb-net", i).into(), L::Network, p.text_secondary, name, loc, active, false, None, p, cx, &["folder-network", "folder-remote", "network-server"]));
+            let mut sec: Vec<AnyElement> = Vec::new();
+            sec.push(self.section_heading("network", section_ix("network"), heading_of("network"), rail, explorer_look, accent, cx));
+            if !is_folded("network") {
+                // Windows' Network folder first: the computers on the network, each opening to its shares (issue 468: "I don't see
+                // Network like in Explorer. I see only network mapped drives")
+                let net = Location::Shell { parsing: rf_win::shellfolder::NETWORK.to_string(), name: t!("Ağ").to_string() };
+                let active = cur == net;
+                sec.push(
+                    self.sidebar_item("sb-net-all".into(), L::Network, p.text_secondary, t!("Ağ").to_string(), net, active, false, None, p, cx, &["network-workgroup", "network-server", "folder-remote"])
+                        .into_any_element(),
+                );
+                let keys = std::rc::Rc::new(network.iter().map(|n| path_key(&n.1)).collect::<Vec<_>>());
+                for (i, (name, target)) in network.into_iter().enumerate() {
+                    let key = path_key(&target);
+                    let loc = Location::Path(target);
+                    let active = cur == loc;
+                    let row = self
+                        .sidebar_item(("sb-net", i).into(), L::Network, p.text_secondary, name.clone(), loc, active, false, None, p, cx, &["folder-network", "folder-remote", "network-server"])
+                        .into_any_element();
+                    sec.push(self.order_wrap("network", i, key, name, keys.clone(), row, accent, explorer_look, cx));
+                }
             }
+            blocks.push(("network", sec));
         }
         // The tags are known at once, the pins and drives above them a moment later: drawn before those, the coloured tag rows stood
         // at the top of the sidebar for the first 90 ms of a cold start and then jumped down (seen frame by frame:
         // a red and blue flash when a folder is opened with the app closed). They wait for the places.
         let tag_defs = if shown("tags") && places_loaded { cx.global::<crate::tags::Tags>().0.defs.clone() } else { Vec::new() };
+        let tag_defs = crate::sidebar_order::ordered(tag_defs, &order_of("tags"), |d| d.id.to_string());
         if !tag_defs.is_empty() {
-            col = col.child(header(t!("Etiketler")));
+            let mut sec: Vec<AnyElement> = Vec::new();
+            sec.push(self.section_heading("tags", section_ix("tags"), heading_of("tags"), rail, explorer_look, accent, cx));
+            if !is_folded("tags") {
+                let keys = std::rc::Rc::new(tag_defs.iter().map(|d| d.id.to_string()).collect::<Vec<_>>());
+                for (i, d) in tag_defs.into_iter().enumerate() {
+                    let loc = Location::Tag(d.id);
+                    let active = cur == loc;
+                    let name = crate::i18n::td(&d.name);
+                    let row = self
+                        .sidebar_item(("sb-tag", d.id as usize).into(), L::Tag, crate::tags::color(d.color), name.clone(), loc, active, false, None, p, cx, &[])
+                        .into_any_element();
+                    sec.push(self.order_wrap("tags", i, d.id.to_string(), name, keys.clone(), row, accent, explorer_look, cx));
+                }
+            }
+            blocks.push(("tags", sec));
         }
-        for d in tag_defs {
-            let loc = Location::Tag(d.id);
-            let active = cur == loc;
-            col = col.child(self.sidebar_item(
-                ("sb-tag", d.id as usize).into(),
-                L::Tag,
-                crate::tags::color(d.color),
-                crate::i18n::td(&d.name),
-                loc,
-                active,
-                false,
-                None,
-                p,
-                cx,
-                &[],
-            ));
+        for k in &section_sequence {
+            if let Some(i) = blocks.iter().position(|b| b.0 == *k) {
+                col = col.children(blocks.swap_remove(i).1);
+            }
         }
         col = col.child(div().h_2().when(explorer_look, |d| d.flex_shrink_0()));
         // HyperDownload's page, when the add-on is installed (above the Recycle Bin)
