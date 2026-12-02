@@ -1,4 +1,4 @@
-<!-- rustyfiles logo: dark folder with an ember bolt (bolt: Lucide "zap", ISC). Source of tools/make_icon.py -->
+<!-- rustyfiles logo: dark folder with an blue bolt (fork colour; upstream: ember) (bolt: Lucide "zap", ISC). Source of tools/make_icon.py -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="-0.00 -53.09 1027.28 1027.28">
   <defs>
     <linearGradient id="backd1200" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="801">
@@ -8,19 +8,19 @@
       <stop offset="0" stop-color="#2c2c31"/><stop offset="1" stop-color="#050506"/>
     </linearGradient>
     <linearGradient id="boltd1200" gradientUnits="userSpaceOnUse" x1="430" y1="222" x2="600" y2="737">
-      <stop offset="0" stop-color="#ffd2a6"/><stop offset="1" stop-color="#ff6a1a"/>
+      <stop offset="0" stop-color="#a6d8ff"/><stop offset="1" stop-color="#1a8cff"/>
     </linearGradient>
     <linearGradient id="rimd1200" gradientUnits="userSpaceOnUse" x1="0" y1="159" x2="0" y2="420">
       <stop offset="0" stop-color="#fff" stop-opacity="0.16"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
     </linearGradient>
     <linearGradient id="boltlod1200" gradientUnits="userSpaceOnUse" x1="500" y1="420" x2="640" y2="737">
-      <stop offset="0" stop-color="#ff8a3d"/><stop offset="1" stop-color="#d9480f"/>
+      <stop offset="0" stop-color="#3da2ff"/><stop offset="1" stop-color="#0f5fd9"/>
     </linearGradient>
     <radialGradient id="glowd1200" gradientUnits="userSpaceOnUse" cx="514" cy="539.5" r="330">
-      <stop offset="0" stop-color="#ff6a1a" stop-opacity="0.34"/><stop offset="1" stop-color="#ff6a1a" stop-opacity="0"/>
+      <stop offset="0" stop-color="#1a8cff" stop-opacity="0.34"/><stop offset="1" stop-color="#1a8cff" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="boltzd1200" x1="0" y1="0" x2="0.3" y2="1">
-      <stop offset="0" stop-color="#ffd2a6"/><stop offset="1" stop-color="#ff6a1a"/>
+      <stop offset="0" stop-color="#a6d8ff"/><stop offset="1" stop-color="#1a8cff"/>
     </linearGradient>
     <clipPath id="fcd1200"><path d="M129.37 159.36l768.54 0c70.55,0 128.09,57.54 128.09,128.09l0 504.27c0,70.55 -57.54,128.09 -128.09,128.09l-768.54 0c-70.55,0 -128.09,-57.54 -128.09,-128.09l0 -504.27c0,-70.55 57.54,-128.09 128.09,-128.09z"/></clipPath>
   </defs>
