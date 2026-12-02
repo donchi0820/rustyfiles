@@ -5332,7 +5332,30 @@ impl Workspace {
             drives.retain(|d| !places::is_google_drive(d));
         }
         shown_elsewhere |= drives.iter().any(|d| cur == Location::Path(d.root.clone()));
-        col = self.append_tree(col, &cur, shown_elsewhere, rail, p, cx);
+        // (this fork: the tree is the Drives section in another shape, so it stands under that section's heading, with its
+        // name, its colour and its fold. Its place stays here, under the pinned folders.)
+        let tree_folded = self.shows_tree(rail) && cx.global::<crate::settings::Settings>().sidebar_collapsed.iter().any(|s| s == "drives");
+        let tree_heading = self.shows_tree(rail).then(|| {
+            let (names, colors) = {
+                let s = cx.global::<crate::settings::Settings>();
+                (s.sidebar_section_names.clone(), s.sidebar_section_colors.clone())
+            };
+            div()
+                .id("sb-tree-header")
+                .flex_shrink_0()
+                .cursor_pointer()
+                .child(header(section_title("drives", &names), Some(tree_folded), section_fill("drives", &colors)))
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_section("drives", cx)))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.section_menu("drives", window, cx);
+                    }),
+                )
+                .into_any_element()
+        });
+        col = self.append_tree(col, &cur, shown_elsewhere, rail, tree_heading, tree_folded, p, cx);
         // The sections below are drawn in the order their user gave them, each under a heading that folds it, names it and
         // colours it; their rows can be dragged to another place within their section (this fork: `crate::sidebar_order`).
         // Each section is made here as a block of its own and the blocks are put into the column in the saved order.
@@ -5633,7 +5656,7 @@ impl Workspace {
                     .children(pins_top)
                     .child(col)
                     // the folder tree's sideways bar, while a deep row has the tree moved or able to move (issue 359)
-                    .children((!rail).then(|| self.tree_sideways_bar(if classic_bar { 20. } else { 0. }, scrollbar_thumb, scrollbar_thumb_hover, cx)).flatten())
+                    .children((!rail && !tree_folded).then(|| self.tree_sideways_bar(if classic_bar { 20. } else { 0. }, scrollbar_thumb, scrollbar_thumb_hover, cx)).flatten())
                     // the thin scrollbar, in every look, only while there is something to scroll (issue 229: it stood there with nothing
                     // to scroll, a thumb drawn on an empty track; issue 419: outside the Windows look the sidebar had none at all)
                     .when(sidebar_scrollable && !classic_bar, |d| {
