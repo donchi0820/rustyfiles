@@ -49,6 +49,7 @@ fn make_clip(c: &Clip) -> PathBuf {
         return out;
     }
     let tmp = out.with_file_name(format!("part-{}", c.name));
+    let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
     let vf = match c.vf {
         "" => "noise=alls=6:allf=t".to_string(),
         "clean" => "null".to_string(),
@@ -76,7 +77,11 @@ fn make_clip(c: &Clip) -> PathBuf {
         run(None, &log, &tmp, "webm")
     };
     assert!(status.success(), "ffmpeg could not make {}", c.name);
-    std::fs::rename(&tmp, &out).unwrap();
+    // (another test making the same clip at the same time may have put it there first)
+    if std::fs::rename(&tmp, &out).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        assert!(out.exists(), "could not put {} in place", out.display());
+    }
     out
 }
 
@@ -286,12 +291,17 @@ fn joined(name: &str, first: &str, second: &str) -> Option<PathBuf> {
     let q = |p: &Path| format!("file '{}'\n", p.to_string_lossy().replace('\\', "/"));
     std::fs::write(&list, format!("{}{}", q(&a), q(&b))).unwrap();
     let tmp = out.with_file_name(format!("part-{name}"));
+    let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
     let status = Command::new("ffmpeg").args(["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i"]).arg(&list).args(["-c", "copy", "-f", "webm"]).arg(&tmp).status().expect("ffmpeg");
     let _ = std::fs::remove_file(&list);
     if !status.success() {
         return None;
     }
-    std::fs::rename(&tmp, &out).unwrap();
+    // (another test making the same clip at the same time may have put it there first)
+    if std::fs::rename(&tmp, &out).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        assert!(out.exists(), "could not put {} in place", out.display());
+    }
     Some(out)
 }
 

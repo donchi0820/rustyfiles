@@ -734,6 +734,17 @@ pub fn bluetooth_tag(s: &BluetoothSnapshot) -> Option<String> {
     s.version.map(str::to_string)
 }
 
+/// What a connected device's row says, as Windows words it: which of its sound can be used now, if that is known (a mouse has none,
+/// and says only that it is connected). The key of the text (`i18n::t`).
+pub fn bt_connected_key(voice: bool, music: bool) -> &'static str {
+    match (voice, music) {
+        (true, true) => "Bağlı · ses, müzik",
+        (true, false) => "Bağlı · ses",
+        (false, true) => "Bağlı · müzik",
+        (false, false) => "Bağlı",
+    }
+}
+
 /// "Bluetooth 5.4", or "Bluetooth".
 pub fn bluetooth_title(s: &BluetoothSnapshot) -> String {
     bluetooth_tag(s).map_or_else(|| "Bluetooth".into(), |t| format!("Bluetooth {t}"))
@@ -1219,6 +1230,16 @@ mod tests {
         u.go(false, 6, false);
         assert_eq!((u.value(6), u.settled(6), u.opening()), (0.0, true, false));
         assert_eq!((Unfold::open().value(0), Unfold::open().settled(0), Unfold::open().opening()), (1.0, true, true));
+    }
+
+    #[test]
+    fn a_connected_device_says_which_of_its_sound_can_be_used() {
+        let keys = [(true, true), (true, false), (false, true), (false, false)].map(|(voice, music)| bt_connected_key(voice, music));
+        assert_eq!(keys, ["Bağlı · ses, müzik", "Bağlı · ses", "Bağlı · müzik", "Bağlı"]);
+        // each has its own English text
+        for (key, english) in keys.iter().zip(["Connected · voice, music", "Connected · voice", "Connected · music", "Connected"]) {
+            assert!(crate::i18n_en::EN.iter().any(|(tr, en)| tr == key && *en == english), "{key}");
+        }
     }
 
     #[test]

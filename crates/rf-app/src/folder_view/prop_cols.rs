@@ -237,7 +237,7 @@ impl FolderView {
     /// The chosen columns (with the widths of a drag in progress); empty, without any allocation, when
     /// none is chosen.
     fn props_chosen(&self, cx: &App) -> ChosenColumns {
-        let s = &cx.global::<crate::settings::Settings>().columns.properties;
+        let s = &self.col_prefs(cx).properties;
         if s.is_empty() || !self.props_applicable() {
             return ChosenColumns::default();
         }
@@ -262,7 +262,7 @@ impl FolderView {
 
     /// Pixels the visible property columns take; the fixed columns share what is left.
     pub(super) fn props_used_width(&self, cx: &App) -> f32 {
-        if cx.global::<crate::settings::Settings>().columns.properties.is_empty() {
+        if self.col_prefs(cx).properties.is_empty() {
             return 0.;
         }
         self.props_visible(cx).iter().map(|(_, c)| f32::from(c.width)).sum()
@@ -317,10 +317,10 @@ impl FolderView {
                                     if ev.click_count >= 2 {
                                         // a double click gives the column its usual width back
                                         this.props.drag = None;
-                                        crate::settings::update(cx, move |s| {
-                                            let mut c = ChosenColumns::from_setting(&s.columns.properties);
+                                        this.update_cols(cx, move |cols| {
+                                            let mut c = ChosenColumns::from_setting(&cols.properties);
                                             c.set_width(ix, pc::DEFAULT_WIDTH);
-                                            s.columns.properties = c.to_setting();
+                                            cols.properties = c.to_setting();
                                         });
                                         return;
                                     }
@@ -368,15 +368,15 @@ impl FolderView {
                 }
                 v.props.drag = None;
                 if let Some(n) = v.name_live.take() {
-                    crate::settings::update(cx, |s| s.columns.name_width = n.round().clamp(120., 4000.) as u16);
+                    v.update_cols(cx, |c| c.name_width = n.round().clamp(120., 4000.) as u16);
                 }
                 if let Some(widths) = v.props.live.take() {
-                    crate::settings::update(cx, move |s| {
-                        let mut c = ChosenColumns::from_setting(&s.columns.properties);
+                    v.update_cols(cx, move |cols| {
+                        let mut c = ChosenColumns::from_setting(&cols.properties);
                         for (i, w) in widths.iter().enumerate() {
                             c.set_width(i, *w);
                         }
-                        s.columns.properties = c.to_setting();
+                        cols.properties = c.to_setting();
                     });
                 }
             });
@@ -867,29 +867,37 @@ impl FolderView {
 
     /// A right click on the details header: the fixed columns, the chosen properties, "Diğer sütunlar…".
     pub(super) fn show_header_menu(&mut self, pos: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let c = cx.global::<crate::settings::Settings>().columns.clone();
-        let fixed = |label: &str, on: bool, set: fn(&mut crate::settings::Settings)| {
-            Item::action(label.to_string(), MenuIcon::None, move |_, cx| crate::settings::update(cx, set)).checked(on)
+        let c = self.col_prefs(cx).clone();
+        // (each change goes to this folder's own columns or to Settings', as the view decides: `update_cols`)
+        let me = cx.entity().downgrade();
+        let fixed = |label: &str, on: bool, set: fn(&mut crate::settings::ColumnPrefs)| {
+            let me = me.clone();
+            Item::action(label.to_string(), MenuIcon::None, move |_, cx| {
+                let _ = me.update(cx, |v, cx| v.update_cols(cx, set));
+            })
+            .checked(on)
         };
         let mut items = vec![
-            fixed(t!("Değiştirme tarihi"), c.modified, |s| s.columns.modified = !s.columns.modified),
-            fixed(t!("Oluşturma tarihi"), c.created, |s| s.columns.created = !s.columns.created),
-            fixed(t!("Tür"), c.kind, |s| s.columns.kind = !s.columns.kind),
-            fixed(t!("Boyut"), c.size, |s| s.columns.size = !s.columns.size),
+            fixed(t!("Değiştirme tarihi"), c.modified, |c| c.modified = !c.modified),
+            fixed(t!("Oluşturma tarihi"), c.created, |c| c.created = !c.created),
+            fixed(t!("Tür"), c.kind, |c| c.kind = !c.kind),
+            fixed(t!("Boyut"), c.size, |c| c.size = !c.size),
         ];
         let chosen = self.props_chosen(cx);
         if !chosen.is_empty() {
             items.push(Item::Separator);
             for col in chosen.iter() {
-                let name = col.name.clone();
+                let (name, me) = (col.name.clone(), me.clone());
                 items.push(
                     Item::action(label_of(&col.name), MenuIcon::None, move |_, cx| {
                         let name = name.clone();
-                        crate::settings::update(cx, move |s| {
-                            let mut c = ChosenColumns::from_setting(&s.columns.properties);
-                            c.toggle(&name, pc::DEFAULT_WIDTH);
-                            s.columns.properties = c.to_setting();
-                        })
+                        let _ = me.update(cx, |v, cx| {
+                            v.update_cols(cx, move |cols| {
+                                let mut c = ChosenColumns::from_setting(&cols.properties);
+                                c.toggle(&name, pc::DEFAULT_WIDTH);
+                                cols.properties = c.to_setting();
+                            })
+                        });
                     })
                     .checked(true),
                 );
@@ -897,8 +905,10 @@ impl FolderView {
         }
         items.push(Item::Separator);
         // (opened after the menu has closed, so the chooser takes the focus the menu gives back)
-        items.push(Item::action(t!("Diğer sütunlar…"), MenuIcon::Lucide(L::Columns3), |window, cx| {
-            window.defer(cx, crate::prop_chooser::open)
+        let chooser_for = me.clone();
+        items.push(Item::action(t!("Diğer sütunlar…"), MenuIcon::Lucide(L::Columns3), move |window, cx| {
+            let me = chooser_for.clone();
+            window.defer(cx, move |window, cx| crate::prop_chooser::open_for(Some(me), window, cx))
         }));
         fluent_menu::show(Menu { quick: Vec::new(), items }, pos, window, cx);
     }

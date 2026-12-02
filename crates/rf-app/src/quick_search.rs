@@ -1072,6 +1072,11 @@ impl QuickSearch {
         })];
         subs.push(cx.observe_window_activation(window, |_, window, cx| {
             if !window.is_window_active() {
+                let wid = window.window_handle().window_id();
+                if crate::fluent_menu::is_open_for(wid, cx) {
+                    crate::fluent_menu::on_dismiss_for(wid, close, cx);
+                    return;
+                }
                 log::info!("quick search: the window lost the foreground and closes");
                 cx.defer(close);
             }

@@ -36,6 +36,7 @@ fn make(s: &Spec) -> PathBuf {
         return out;
     }
     let tmp = out.with_extension("part.mov");
+    let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
     let status = Command::new("ffmpeg")
         .args(["-y", "-v", "error", "-f", "lavfi", "-i"])
         .arg(format!("testsrc2=size={}x{}:rate=25", s.size.0, s.size.1))
@@ -46,7 +47,11 @@ fn make(s: &Spec) -> PathBuf {
         .status()
         .expect("ffmpeg");
     assert!(status.success(), "ffmpeg could not make {}", s.name);
-    std::fs::rename(&tmp, &out).unwrap();
+    // (another test making the same clip at the same time may have put it there first)
+    if std::fs::rename(&tmp, &out).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        assert!(out.exists(), "could not put {} in place", out.display());
+    }
     out
 }
 

@@ -29,6 +29,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rf_shellguard::statefile::{self, ShellStateFile};
 use rf_shellguard::tbctl::{Controller, HideWorld, Status};
+use rf_shellguard::tbwork::DockEdge;
 use rf_shellguard::tbmodel::{LiveWindow, MonitorGeom, Refusal, Target};
 use crate::dock::layout::Rect;
 use rf_shellguard::win::tbwin;
@@ -351,7 +352,7 @@ pub fn install_panic_restore() {
 enum Cmd {
     Wanted(bool),
     /// The dock's band changed (`None`: it reserves none).
-    Band(Option<i32>),
+    Band(Option<i32>, DockEdge),
     /// The docks on the other monitors changed their bands (monitor device name, thickness in device px).
     OtherBands(Vec<(String, i32)>),
     /// Leave (restore what is hidden, tell the guard) and end the thread.
@@ -495,8 +496,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                             ctx.guarded(|c, w| c.set_wanted(w, on));
                             sync_timer(hwnd, ctx);
                         }
-                        Cmd::Band(band) => {
-                            ctx.guarded(|c, w| c.set_band(w, band));
+                        Cmd::Band(band, edge) => {
+                            ctx.guarded(|c, w| c.set_band_on(w, band, edge));
                             sync_timer(hwnd, ctx);
                         }
                         Cmd::OtherBands(bands) => {
@@ -660,11 +661,15 @@ impl TaskbarHider {
     /// Starts the thread and its window. Nothing is hidden until [`TaskbarHider::set_wanted`]`(true)`. The thread first undoes the
     /// record of a crashed earlier host, whatever the setting says.
     pub fn start(cfg: Config) -> Result<TaskbarHider, String> {
+        Self::start_on(cfg, DockEdge::Bottom)
+    }
+
+    pub fn start_on(cfg: Config, edge: DockEdge) -> Result<TaskbarHider, String> {
         install_panic_restore();
         let host_pid = std::process::id();
         let host_start = tbwin::process_start_time(host_pid).unwrap_or(0);
         let ctl = Controller::new(host_pid, host_start);
-        let ctl = if cfg.band_known { ctl.with_band(cfg.band_px) } else { ctl };
+        let ctl = if cfg.band_known { ctl.with_band_on(cfg.band_px, edge) } else { ctl };
         let (tx, rx) = std::sync::mpsc::channel::<Cmd>();
         let status = Arc::new(Mutex::new(Status::Off));
         let ctx = Box::new(Ctx { ctl, world: RealWorld::new(cfg), rx, status: status.clone(), wanted: false, dead: false, follow_ups: 0, stopping: false });
@@ -700,7 +705,11 @@ impl TaskbarHider {
     /// force the work area follows; before, it is the wish for when it comes - and the first word the dock says is what lets the
     /// bottom edge be taken at all. Session only.
     pub fn set_band(&self, band_px: Option<i32>) {
-        self.post(Cmd::Band(band_px));
+        self.set_band_on(band_px, DockEdge::Bottom);
+    }
+
+    pub fn set_band_on(&self, band_px: Option<i32>, edge: DockEdge) {
+        self.post(Cmd::Band(band_px, edge));
     }
 
     /// The docks on the monitors that are not the primary one changed their bands: `(the monitor's device name, thickness in device px)`

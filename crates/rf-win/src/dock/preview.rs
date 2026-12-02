@@ -224,6 +224,15 @@ pub fn above_icon(icon_center: i32, glass_top: i32, size: (f32, f32), scale: f32
     Rect::from_xywh(left, top, w, h)
 }
 
+/// Place an upright pop-up inward from a vertical dock, centred on its icon.
+pub fn beside_icon(icon_center: i32, glass_left: i32, size: (f32, f32), scale: f32, dock: f32, work: Rect) -> Rect {
+    let right = (glass_left - px(icon_gap(dock), scale)).min(work.right).max(work.left + 1);
+    let w = px(size.0, scale).clamp(1, right - work.left);
+    let h = px(size.1, scale).clamp(1, work.height().max(1));
+    let top = (icon_center - h / 2).clamp(work.top, (work.bottom - h).max(work.top));
+    Rect::from_xywh(right - w, top, w, h)
+}
+
 /// The room above the dock's glass for a pop-up, logical px (what [`above_icon`] shortens a tall pop-up to).
 pub fn room_above(glass_top: i32, scale: f32, dock: f32, work: Rect) -> f32 {
     let room = (glass_top - px(icon_gap(dock), scale) - work.top).max(1);

@@ -318,7 +318,7 @@ impl FolderView {
     /// (the same test `visible_cols` makes, without the width the pane has).
     fn sync_column_possible(&self, cx: &App) -> bool {
         const PINNED: u32 = sortkeys::ATTR_PINNED;
-        if !cx.global::<crate::settings::Settings>().columns.sync || self.location().path().is_none() {
+        if !self.col_prefs(cx).sync || self.location().path().is_none() {
             return false;
         }
         match self.cloud_cache.get() {

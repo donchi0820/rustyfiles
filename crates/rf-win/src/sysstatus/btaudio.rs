@@ -5,7 +5,7 @@
 //! through two older doors, and both go by the device's ADDRESS (twelve hex digits), which is the one thing all the names share:
 //!
 //! * THE BATTERY is a property of the device's node in the device tree (the same number Settings shows beside a mouse or a
-//!   headset), read with SetupAPI from the nodes of the Bluetooth class. Only devices that report one have it.
+//!   headset), read with SetupAPI from the nodes of the Bluetooth and the System classes. Only devices that report one have it.
 //! * CONNECT / DISCONNECT. Windows has no call that connects "a Bluetooth device"; a device is connected while one of its services
 //!   is in use. For sound, the Bluetooth audio driver takes two requests on the audio endpoint's own filter, "reconnect" and
 //!   "disconnect" (the kernel streaming property set `KSPROPSETID_BtAudio`): the Connect button of Windows' sound panel sends the
@@ -15,15 +15,15 @@
 //! Everything here blocks for a moment: off the interface's thread. The two requests are the user's click and nothing else.
 
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
-    DIGCF_PRESENT, GUID_DEVCLASS_BLUETOOTH, HDEVINFO, SP_DEVINFO_DATA, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo, SetupDiGetClassDevsW, SetupDiGetDeviceInstanceIdW,
-    SetupDiGetDevicePropertyW,
+    DIGCF_PRESENT, GUID_DEVCLASS_BLUETOOTH, GUID_DEVCLASS_SYSTEM, HDEVINFO, SP_DEVINFO_DATA, SetupDiCreateDeviceInfoList, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo,
+    SetupDiGetClassDevsW, SetupDiGetDeviceInstanceIdW, SetupDiGetDevicePropertyW, SetupDiOpenDeviceInfoW,
 };
-use windows::Win32::Devices::Properties::{DEVPROP_TYPE_BYTE, DEVPROPTYPE};
+use windows::Win32::Devices::Properties::{DEVPROP_TYPE_BYTE, DEVPROP_TYPE_GUID, DEVPROPTYPE};
 use windows::Win32::Foundation::DEVPROPKEY;
-use windows::Win32::Media::Audio::{DEVICE_STATE, DEVICE_STATE_ACTIVE, DEVICE_STATE_UNPLUGGED, IDeviceTopology, IMMDeviceEnumerator, MMDeviceEnumerator, eAll};
+use windows::Win32::Media::Audio::{DEVICE_STATE, DEVICE_STATE_ACTIVE, DEVICE_STATE_UNPLUGGED, IDeviceTopology, IMMDevice, IMMDeviceEnumerator, IMMEndpoint, MMDeviceEnumerator, eAll, eCapture};
 use windows::Win32::Media::KernelStreaming::{IKsControl, KSIDENTIFIER, KSIDENTIFIER_0, KSIDENTIFIER_0_0, KSPROPERTY_TYPE_GET};
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
-use windows::core::{GUID, PCWSTR};
+use windows::core::{GUID, Interface, PCWSTR};
 
 use super::init_mta;
 
@@ -76,30 +76,33 @@ impl Drop for DevInfo {
 }
 
 /// The battery levels the Bluetooth devices that are there report: (address, percent). A device with several nodes that report
-/// one is listed once.
+/// one is listed once. Two classes are looked in: a headset's level can stand only on its hands-free node, which is of the
+/// System class (the user's CMF Headphone Pro, 2026-11-29, issue 312).
 pub fn battery_levels() -> Vec<(String, u8)> {
     let mut out: Vec<(String, u8)> = Vec::new();
-    unsafe {
-        let Ok(set) = SetupDiGetClassDevsW(Some(&GUID_DEVCLASS_BLUETOOTH), PCWSTR::null(), None, DIGCF_PRESENT) else { return out };
-        let set = DevInfo(set);
-        for index in 0.. {
-            let mut dev = SP_DEVINFO_DATA { cbSize: size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
-            if SetupDiEnumDeviceInfo(set.0, index, &mut dev).is_err() {
-                break;
-            }
-            let (mut kind, mut level) = (DEVPROPTYPE::default(), [0u8; 1]);
-            if SetupDiGetDevicePropertyW(set.0, &dev, &BATTERY, &mut kind, Some(&mut level), None, 0).is_err() || kind != DEVPROP_TYPE_BYTE {
-                continue;
-            }
-            let mut id = [0u16; 512];
-            if SetupDiGetDeviceInstanceIdW(set.0, &dev, Some(&mut id), None).is_err() {
-                continue;
-            }
-            let id = String::from_utf16_lossy(&id[..id.iter().position(|c| *c == 0).unwrap_or(id.len())]);
-            if let Some(address) = address_in(&id)
-                && !out.iter().any(|(a, _)| *a == address)
-            {
-                out.push((address, level[0].min(100)));
+    for class in [GUID_DEVCLASS_BLUETOOTH, GUID_DEVCLASS_SYSTEM] {
+        unsafe {
+            let Ok(set) = SetupDiGetClassDevsW(Some(&class), PCWSTR::null(), None, DIGCF_PRESENT) else { continue };
+            let set = DevInfo(set);
+            for index in 0.. {
+                let mut dev = SP_DEVINFO_DATA { cbSize: size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
+                if SetupDiEnumDeviceInfo(set.0, index, &mut dev).is_err() {
+                    break;
+                }
+                let (mut kind, mut level) = (DEVPROPTYPE::default(), [0u8; 1]);
+                if SetupDiGetDevicePropertyW(set.0, &dev, &BATTERY, &mut kind, Some(&mut level), None, 0).is_err() || kind != DEVPROP_TYPE_BYTE {
+                    continue;
+                }
+                let mut id = [0u16; 512];
+                if SetupDiGetDeviceInstanceIdW(set.0, &dev, Some(&mut id), None).is_err() {
+                    continue;
+                }
+                let id = String::from_utf16_lossy(&id[..id.iter().position(|c| *c == 0).unwrap_or(id.len())]);
+                if let Some(address) = address_in(&id)
+                    && !out.iter().any(|(a, _)| *a == address)
+                {
+                    out.push((address, level[0].min(100)));
+                }
             }
         }
     }
@@ -159,9 +162,79 @@ const BT_AUDIO: GUID = GUID::from_u128(0x7fa06c40_b8f6_4c7e_8556_e8c33a12e54d);
 const ONESHOT_RECONNECT: u32 = 0;
 const ONESHOT_DISCONNECT: u32 = 1;
 
-/// The Bluetooth audio endpoints (there or unplugged): the address of the device each belongs to, and the filter that takes the
-/// two requests.
-fn endpoints() -> Vec<(String, IKsControl)> {
+/// The advanced audio (stereo) service's number, in the id of the filter that plays music.
+const A2DP: &str = "0000110b";
+
+/// The id Windows gives all the parts of one device (`DEVPKEY_Device_ContainerId`).
+const CONTAINER: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x8c7ed206_3f8a_4827_b3ab_ae9e1faefc6c), pid: 2 };
+
+/// One audio endpoint of a Bluetooth device, as far as telling music and voice apart needs it.
+#[derive(Clone, Debug, Default)]
+pub struct Sound {
+    /// The device's address, when the filter's id carries it. A hands-free filter's id can be without it
+    /// (`BTHHFENUM\BTHHFPAUDIO\8&1ECA2556&0&97` on the user's PC): then only the container tells whose it is.
+    pub address: Option<String>,
+    /// The filter's id, in small letters.
+    pub filter: String,
+    /// A microphone (else something that plays).
+    pub capture: bool,
+    /// It can be used now: that side of the device is connected.
+    pub active: bool,
+    /// The container the endpoint's own node belongs to.
+    pub container: Option<[u8; 16]>,
+}
+
+/// For every address among the endpoints: (address, music, voice). Music: a stereo endpoint that plays is usable. Voice: a
+/// microphone of the same device is usable (Windows 11 has one output and one microphone for a headset, no matter the profile).
+/// A device none of whose endpoints carries its address is not listed.
+pub fn sound_links(ends: &[Sound]) -> Vec<(String, bool, bool)> {
+    audio_of(ends)
+        .into_iter()
+        .map(|address| {
+            let mine: Vec<&Sound> = ends.iter().filter(|e| e.address.as_ref() == Some(&address)).collect();
+            let music = mine.iter().any(|e| !e.capture && e.active && e.filter.contains(A2DP));
+            let voice = mine.iter().filter_map(|e| e.container).any(|c| ends.iter().any(|m| m.capture && m.active && m.container == Some(c)));
+            (address, music, voice)
+        })
+        .collect()
+}
+
+/// The addresses of the devices that have sound here (a headset, a speaker): the ones [`set_connected`] can act on. Each once.
+pub fn audio_of(ends: &[Sound]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for address in ends.iter().filter_map(|e| e.address.as_ref()) {
+        if !out.contains(address) {
+            out.push(address.clone());
+        }
+    }
+    out
+}
+
+/// Whose endpoint `end` is: the address in its own filter's id, else that of another endpoint of its container. A hands-free
+/// filter's id can be without an address, and a request that missed it left the headset's microphone connected (issue 312's PC:
+/// "Disconnect" took the music and left the voice).
+pub fn owner<'a>(end: &'a Sound, ends: &'a [Sound]) -> Option<&'a str> {
+    end.address.as_deref().or_else(|| {
+        let container = end.container?;
+        ends.iter().filter(|o| o.container == Some(container)).find_map(|o| o.address.as_deref())
+    })
+}
+
+/// The container of an audio endpoint, read from the endpoint's own device node (`SWD\MMDEVAPI\<endpoint id>`).
+unsafe fn container_of(endpoint_id: &str) -> Option<[u8; 16]> {
+    unsafe {
+        let set = DevInfo(SetupDiCreateDeviceInfoList(None, None).ok()?);
+        let node = crate::wide::wide(&format!(r"SWD\MMDEVAPI\{endpoint_id}"));
+        let mut dev = SP_DEVINFO_DATA { cbSize: size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
+        SetupDiOpenDeviceInfoW(set.0, PCWSTR(node.as_ptr()), None, 0, Some(&mut dev)).ok()?;
+        let (mut kind, mut id) = (DEVPROPTYPE::default(), [0u8; 16]);
+        SetupDiGetDevicePropertyW(set.0, &dev, &CONTAINER, &mut kind, Some(&mut id), None, 0).ok()?;
+        (kind == DEVPROP_TYPE_GUID).then_some(id)
+    }
+}
+
+/// The Bluetooth audio endpoints (there or unplugged), each with the filter it hangs on. Opens nothing on the filter.
+fn walk() -> Vec<(Sound, windows::core::Result<IMMDevice>)> {
     let mut out = Vec::new();
     init_mta();
     unsafe {
@@ -172,50 +245,125 @@ fn endpoints() -> Vec<(String, IKsControl)> {
             let Ok(topology) = endpoint.Activate::<IDeviceTopology>(CLSCTX_ALL, None) else { continue };
             let Ok(connector) = topology.GetConnector(0) else { continue };
             let Ok(raw) = connector.GetDeviceIdConnectedTo() else { continue };
-            let id = raw.to_string().unwrap_or_default();
+            let id = raw.to_string().unwrap_or_default().to_ascii_lowercase();
             let filter = en.GetDevice(PCWSTR(raw.0));
             CoTaskMemFree(Some(raw.0 as *const _));
-            // (only a filter of the Bluetooth audio drivers: its id names the Bluetooth enumerator and carries the address)
-            if !id.to_ascii_lowercase().contains("bth") {
+            // (only a filter of the Bluetooth audio drivers: its id names the Bluetooth enumerator)
+            if !id.contains("bth") {
                 continue;
             }
-            let Some(address) = address_in(&id) else { continue };
-            let Ok(control) = filter.and_then(|f| f.Activate::<IKsControl>(CLSCTX_ALL, None)) else { continue };
-            out.push((address, control));
+            let container = endpoint.GetId().ok().and_then(|own| {
+                let text = own.to_string().ok();
+                CoTaskMemFree(Some(own.0 as *const _));
+                container_of(&text?)
+            });
+            let sound = Sound {
+                address: address_in(&id),
+                capture: endpoint.cast::<IMMEndpoint>().and_then(|e| e.GetDataFlow()).is_ok_and(|flow| flow == eCapture),
+                active: endpoint.GetState().is_ok_and(|state| state == DEVICE_STATE_ACTIVE),
+                filter: id,
+                container,
+            };
+            out.push((sound, filter));
         }
     }
     out
 }
 
-/// The addresses of the devices that have sound here (a headset, a speaker): the ones [`set_connected`] can act on. Each once.
-pub fn audio_addresses() -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for (address, _) in endpoints() {
-        if !out.contains(&address) {
-            out.push(address);
-        }
-    }
-    out
+/// What the Bluetooth audio endpoints are now.
+pub fn sounds() -> Vec<Sound> {
+    walk().into_iter().map(|(sound, _)| sound).collect()
+}
+
+/// The endpoints that take the two requests: the address of the device each belongs to, and the filter's control.
+fn endpoints() -> Vec<(String, IKsControl)> {
+    let (sounds, filters): (Vec<Sound>, Vec<_>) = walk().into_iter().unzip();
+    // (a speaker and a microphone can hang on one filter: it is asked once)
+    let mut asked: Vec<&str> = Vec::new();
+    filters
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, filter)| {
+            let address = owner(&sounds[i], &sounds)?.to_string();
+            if asked.contains(&sounds[i].filter.as_str()) {
+                return None;
+            }
+            asked.push(&sounds[i].filter);
+            let control = filter.and_then(|f| unsafe { f.Activate::<IKsControl>(CLSCTX_ALL, None) }).ok()?;
+            Some((address, control))
+        })
+        .collect()
 }
 
 /// The user clicked a headset or a speaker in the list: asks the Bluetooth audio driver to connect its sound, or to let it go. How
 /// many of the device's endpoints took the request (a headset has two: music, and calls); an error when none did.
 pub fn set_connected(address: &str, connect: bool) -> Result<usize, String> {
     let request = KSIDENTIFIER { Anonymous: KSIDENTIFIER_0 { Anonymous: KSIDENTIFIER_0_0 { Set: BT_AUDIO, Id: if connect { ONESHOT_RECONNECT } else { ONESHOT_DISCONNECT }, Flags: KSPROPERTY_TYPE_GET } } };
-    let (mut taken, mut refused) = (0usize, None);
+    let (mut taken, mut failed, mut refused) = (0usize, 0usize, None);
     for (_, control) in endpoints().into_iter().filter(|(a, _)| a.eq_ignore_ascii_case(address)) {
         let mut returned = 0u32;
         match unsafe { control.KsProperty(&request, size_of::<KSIDENTIFIER>() as u32, std::ptr::null_mut(), 0, &mut returned) } {
             Ok(()) => taken += 1,
-            Err(e) => refused = Some(e.to_string()),
+            Err(e) => {
+                failed += 1;
+                refused = Some(e.to_string());
+            }
         }
     }
+    log::info!("bluetooth: asked to {} the sound: {taken} took it, {failed} refused ({})", if connect { "connect" } else { "let go of" }, refused.as_deref().unwrap_or("no error"));
     if taken > 0 { Ok(taken) } else { Err(refused.unwrap_or_else(|| "the device has no sound endpoint here".to_string())) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn end(address: Option<&str>, filter: &str, capture: bool, active: bool, container: Option<u8>) -> Sound {
+        Sound { address: address.map(str::to_string), filter: filter.to_string(), capture, active, container: container.map(|c| [c; 16]) }
+    }
+
+    /// A headset as on issue 312's PC: the stereo filter has the address, the hands-free ones have none.
+    fn headset(address: &str, container: u8, music: bool, voice: bool) -> Vec<Sound> {
+        vec![
+            end(Some(address), "bthenum#{0000110b-0000}", false, music, Some(container)),
+            end(None, "bthhfenum#bthhfpaudio", false, voice, Some(container)),
+            end(None, "bthhfenum#bthhfpaudio", true, voice, Some(container)),
+        ]
+    }
+
+    #[test]
+    fn music_is_the_stereo_side_and_voice_the_microphone_of_the_same_container() {
+        let link = |m, v| vec![("A".to_string(), m, v)];
+        assert_eq!(sound_links(&headset("A", 1, true, true)), link(true, true));
+        assert_eq!(sound_links(&headset("A", 1, true, false)), link(true, false));
+        assert_eq!(sound_links(&headset("A", 1, false, true)), link(false, true));
+        assert_eq!(sound_links(&headset("A", 1, false, false)), link(false, false));
+    }
+
+    #[test]
+    fn a_hands_free_end_without_an_address_belongs_to_the_headset_of_its_container() {
+        let mut ends = headset("A", 1, true, true);
+        ends.extend(headset("B", 2, true, true));
+        let owners: Vec<Option<&str>> = ends.iter().map(|e| owner(e, &ends)).collect();
+        assert_eq!(owners, [Some("A"), Some("A"), Some("A"), Some("B"), Some("B"), Some("B")]);
+        // no container read, or none shared with an address: nobody's, so that no other device is ever asked
+        let lone = [end(Some("A"), "bthenum#{0000110b}", false, true, Some(1)), end(None, "bthhfenum", true, true, None), end(None, "bthhfenum", true, true, Some(9))];
+        assert_eq!(lone.iter().map(|e| owner(e, &lone)).collect::<Vec<_>>(), [Some("A"), None, None]);
+    }
+
+    #[test]
+    fn two_headsets_do_not_take_each_others_microphone() {
+        let mut ends = headset("A", 1, true, false);
+        ends.extend(headset("B", 2, true, true));
+        assert_eq!(sound_links(&ends), [("A".to_string(), true, false), ("B".to_string(), true, true)]);
+        assert_eq!(audio_of(&ends), ["A", "B"]);
+    }
+
+    #[test]
+    fn a_container_that_was_not_read_matches_nothing() {
+        let ends = [end(Some("A"), "bthenum#{0000110b}", false, true, None), end(None, "bthhfenum", true, true, None)];
+        assert_eq!(sound_links(&ends), [("A".to_string(), true, false)]);
+    }
 
     /// The core specification's table of LMP versions (the control centre's Bluetooth title, 2026-11-26).
     #[test]
@@ -247,6 +395,10 @@ mod tests {
         for none in [r"BTH\MS_BTHLE\7&1EBF1D05&0&4", r"SWD\MMDEVAPI\{0.0.0.00000000}.{6994ad04-93ef-11d0-a3cc-00a0c9223196}", r"USB\VID_046D&PID_C52B\5&1234", "", "DEV_12345"] {
             assert_eq!(address_in(none), None, "{none}");
         }
+        // a headset's hands-free service, the node of the System class that carries its battery (issue 312's PC, address changed)
+        assert_eq!(address_in(r"BTHENUM\{0000111E-0000-1000-8000-00805F9B34FB}_VID&000102B0_PID&0000\7&A2CD643&0&AABBCCDDEEFF_C00000000").as_deref(), Some("AABBCCDDEEFF"));
+        // the hands-free audio filter's own id carries no address
+        assert_eq!(address_in(r"BTHHFENUM\BTHHFPAUDIO\8&1ECA2556&0&97"), None);
         // thirteen digits are not twelve
         assert_eq!(address_in(r"X\DEV_F00DCAFE00012\1"), None);
     }
@@ -256,6 +408,7 @@ mod tests {
     #[ignore = "reads the Bluetooth devices of the PC it runs on; run by hand"]
     fn what_this_pcs_devices_say() {
         let batteries = battery_levels();
-        println!("with a battery level: {} (the levels: {:?}); with sound: {}", batteries.len(), batteries.iter().map(|(_, l)| *l).collect::<Vec<_>>(), audio_addresses().len());
+        let links = sound_links(&sounds());
+        println!("with a battery level: {} (the levels: {:?}); with sound: {} (music, voice: {:?})", batteries.len(), batteries.iter().map(|(_, l)| *l).collect::<Vec<_>>(), links.len(), links.iter().map(|(_, m, v)| (*m, *v)).collect::<Vec<_>>());
     }
 }

@@ -197,6 +197,7 @@ fn flat_clip(name: &str, y: u32, transfer: &str) -> std::path::PathBuf {
     let out = temp_dir().join(name);
     if !out.exists() {
         let tmp = out.with_extension("part.mp4");
+        let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
         let st = Command::new("ffmpeg")
             .args(["-y", "-v", "error", "-f", "lavfi", "-i", &format!("color=c=black:s=640x360:r=30:d=1,format=yuv420p10le,geq=lum={y}:cb=512:cr=512")])
             .args(["-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-x265-params"])
@@ -205,7 +206,11 @@ fn flat_clip(name: &str, y: u32, transfer: &str) -> std::path::PathBuf {
             .status()
             .expect("ffmpeg");
         assert!(st.success());
-        std::fs::rename(&tmp, &out).unwrap();
+        // (another test making the same clip at the same time may have put it there first)
+        if std::fs::rename(&tmp, &out).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+            assert!(out.exists(), "could not put {} in place", out.display());
+        }
     }
     out
 }

@@ -204,13 +204,10 @@ impl Preview {
             .into_any_element()
     }
 
-    /// The hash action of the pane: the button, or the panel once it was pressed. Folders have none.
+    /// The hash action of the pane: a button that opens the file's hashes in Properties. Folders have none.
     fn wide_hash(&mut self, path: &Path, e: &Entry, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         if e.is_dir() {
             return None;
-        }
-        if let Some(h) = self.hash.clone() {
-            return Some(div().w_full().child(h).into_any_element());
         }
         let path2 = path.to_path_buf();
         Some(
@@ -224,11 +221,7 @@ impl Preview {
                 .cursor_pointer()
                 .text_sm()
                 .child(t!("Hash hesapla (MD5, SHA…)"))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let pth = path2.clone();
-                    this.hash = Some(cx.new(|cx| crate::hash_panel::HashPanel::new(pth, cx)));
-                    cx.notify();
-                }))
+                .on_click(cx.listener(move |this, _, _, cx| crate::properties_view::open_hashes(path2.clone(), this.images.clone(), cx)))
                 .into_any_element(),
         )
     }

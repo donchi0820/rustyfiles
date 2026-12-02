@@ -7,6 +7,8 @@
 //! size factor (`size::unit`). At the default size the factor is 1.0 and the unit is the DPI scale itself, so the numbers below are
 //! the dock the way it always was; the size setting multiplies every length of the dock by passing a different unit, nothing else.
 
+pub use rf_shellguard::tbwork::DockEdge;
+
 /// A rectangle in device px, `right` and `bottom` exclusive (the same shape as Win32's `RECT`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rect {
@@ -43,6 +45,15 @@ impl Rect {
     }
 }
 
+/// Convert between screen coordinates and the dock's along-edge/inward axes.
+/// The right edge's along-edge coordinate is screen Y. This conversion is its own inverse.
+pub fn edge_axes(rect: Rect, edge: DockEdge) -> Rect {
+    match edge {
+        DockEdge::Bottom => rect,
+        DockEdge::Right => Rect::new(rect.top, rect.left, rect.bottom, rect.right),
+    }
+}
+
 /// Distance of every island's bottom edge from the bottom of the work area, logical px. The same room is kept above the middle island
 /// (`RESERVED_HEIGHT`), so this is both gaps a maximized window's user sees: under the dock and between the dock and the window.
 /// (10, then 6, until a user asked twice for less room above and below the dock.)
@@ -61,7 +72,7 @@ pub const DEFAULT_RADIUS: f32 = 24.0;
 
 static RADIUS_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x41C0_0000); // 24.0
 
-/// The islands' corner radius in logical px: Settings › Dock › Corner roundness (issue 463), 24 unless chosen.
+/// The islands' corner radius in logical px: Settings > Dock > Corner roundness (issue 463), 24 unless chosen.
 pub fn radius() -> f32 {
     f32::from_bits(RADIUS_BITS.load(std::sync::atomic::Ordering::Relaxed))
 }
@@ -145,7 +156,7 @@ pub fn islands(work: Rect, scale: f32, widths: Widths) -> Islands {
     islands_with(work, scale, widths, SIDE_HEIGHT)
 }
 
-/// The side islands' height for the setting "Yan adalar Dock kadar yüksek olsun" (`side_tall`): the middle island's, or their own.
+/// The side islands' height for the setting "Yan adalar Dock kadar y�ksek olsun" (`side_tall`): the middle island's, or their own.
 /// It is the height of their glass AT REST with the dock at its full height; while the dock is thin a tall side island is as low as
 /// the middle one (`thin::glass_height_px`, the app lowers the glass inside the window that this height made).
 pub fn side_height(tall: bool) -> f32 {
@@ -172,6 +183,16 @@ pub fn islands_with(work: Rect, scale: f32, widths: Widths, side_height: f32) ->
     let x = centred.clamp(room_l, (room_r - w).max(room_l));
     let middle = Rect::from_xywh(x, bottom - mh, w, mh);
     Islands { left, middle, right }
+}
+
+/// Place the three islands along an edge. Widths are lengths along that edge.
+pub fn islands_on_edge(work: Rect, scale: f32, widths: Widths, side_height: f32, edge: DockEdge) -> Islands {
+    let layout = islands_with(edge_axes(work, edge), scale, widths, side_height);
+    Islands {
+        left: edge_axes(layout.left, edge),
+        middle: edge_axes(layout.middle, edge),
+        right: edge_axes(layout.right, edge),
+    }
 }
 
 /// An island's window and the glass inside it, device px, screen coordinates. The window is bigger than the glass: the margin holds the
@@ -227,6 +248,21 @@ pub fn placements(islands: &Islands, monitor: Rect, scale: f32, shadow: bool) ->
     Placements { left: make(islands.left, edge, edge), middle: make(islands.middle, edge + reserve, head), right: make(islands.right, edge, edge) }
 }
 
+/// On the right edge, transparent headroom extends inward while the widening room runs vertically.
+pub fn placements_on_edge(islands: &Islands, monitor: Rect, scale: f32, shadow: bool, edge: DockEdge) -> Placements {
+    let logical = Islands {
+        left: edge_axes(islands.left, edge),
+        middle: edge_axes(islands.middle, edge),
+        right: edge_axes(islands.right, edge),
+    };
+    let p = placements(&logical, edge_axes(monitor, edge), scale, shadow);
+    let physical = |p: Placement| Placement {
+        window: edge_axes(p.window, edge),
+        glass: edge_axes(p.glass, edge),
+    };
+    Placements { left: physical(p.left), middle: physical(p.middle), right: physical(p.right) }
+}
+
 /// How far the middle island's glass may widen on each side, device px: what its window reserves, and what the neighbouring islands
 /// leave (their least gap is kept), never negative.
 pub fn growth_room(islands: &Islands, scale: f32) -> i32 {
@@ -234,6 +270,14 @@ pub fn growth_room(islands: &Islands, scale: f32) -> i32 {
     let gap = px(MIN_GAP, scale);
     let (to_left, to_right) = (islands.middle.left - (islands.left.right + gap), (islands.right.left - gap) - islands.middle.right);
     reserve.min(to_left).min(to_right).max(0)
+}
+
+pub fn growth_room_on_edge(islands: &Islands, scale: f32, edge: DockEdge) -> i32 {
+    growth_room(&Islands {
+        left: edge_axes(islands.left, edge),
+        middle: edge_axes(islands.middle, edge),
+        right: edge_axes(islands.right, edge),
+    }, scale)
 }
 
 /// The width of the middle island for these item sizes (logical px, icons only, in order) and this many thin separators: the
@@ -261,11 +305,51 @@ pub fn placement_area(work: Rect, band: Option<Rect>, monitor: Rect) -> Rect {
     }
 }
 
+pub fn placement_area_on_edge(work: Rect, band: Option<Rect>, monitor: Rect, edge: DockEdge) -> Rect {
+    edge_axes(placement_area(edge_axes(work, edge), band.map(|b| edge_axes(b, edge)), edge_axes(monitor, edge)), edge)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const W: Widths = Widths { left: 330.0, middle: 600.0, right: 280.0 };
+
+    #[test]
+    fn right_edge_uses_the_same_geometry_without_overlap_or_coordinate_drift() {
+        let work = Rect::new(-1920, 100, 0, 1540);
+        let widths = Widths { left: 120.0, middle: 600.0, right: 200.0 };
+        for scale in [0.85, 1.0, 1.25, 1.5] {
+            let i = islands_on_edge(work, scale, widths, SIDE_HEIGHT, DockEdge::Right);
+            assert_eq!(i.left.right, -px(MARGIN_BOTTOM, scale));
+            assert_eq!(i.middle.right, i.left.right);
+            assert_eq!(i.right.right, i.left.right);
+            assert_eq!(i.middle.width(), px(MIDDLE_HEIGHT, scale));
+            assert!(i.left.bottom + px(MIN_GAP, scale) <= i.middle.top);
+            assert!(i.middle.bottom + px(MIN_GAP, scale) <= i.right.top);
+            let p = placements_on_edge(&i, work, scale, false, DockEdge::Right);
+            assert!(p.middle.window.covers(&i.middle));
+            assert!(work.covers(&p.middle.window));
+            assert!(p.middle.window.left < i.middle.left);
+            assert_eq!(edge_axes(edge_axes(i.middle, DockEdge::Right), DockEdge::Right), i.middle);
+            assert_eq!(growth_room_on_edge(&i, scale, DockEdge::Right), growth_room(&islands_with(edge_axes(work, DockEdge::Right), scale, widths, SIDE_HEIGHT), scale));
+        }
+        let reserve = Rect::new(-80, 100, 0, 1540);
+        let usable = Rect::new(-1920, 100, -80, 1540);
+        assert_eq!(placement_area_on_edge(usable, Some(reserve), work, DockEdge::Right), work);
+    }
+
+    #[test]
+    fn bottom_edge_layout_is_exactly_the_existing_layout() {
+        let work = Rect::new(-2560, 0, 0, 1440);
+        for scale in [1.0, 1.25, 1.5] {
+            let old = islands_with(work, scale, W, SIDE_HEIGHT);
+            let next = islands_on_edge(work, scale, W, SIDE_HEIGHT, DockEdge::Bottom);
+            assert_eq!(next, old);
+            assert_eq!(placements_on_edge(&next, work, scale, false, DockEdge::Bottom), placements(&old, work, scale, false));
+            assert_eq!(growth_room_on_edge(&next, scale, DockEdge::Bottom), growth_room(&old, scale));
+        }
+    }
 
     #[test]
     fn rounding_is_per_number() {

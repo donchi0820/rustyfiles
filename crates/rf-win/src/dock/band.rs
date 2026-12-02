@@ -18,7 +18,7 @@
 //!
 //! Everything here is pure; the real calls are in `system.rs` behind [`AppBarCalls`], and the tests use a fake that models Explorer.
 
-use super::layout::Rect;
+use super::layout::{DockEdge, Rect, edge_axes};
 
 /// How many times in a row `ABM_SETPOS` is sent again for a band that was granted unchanged but is not in the work area.
 pub const MAX_REASSERT: u8 = 3;
@@ -82,6 +82,7 @@ pub fn in_effect(band: Rect, work: Rect) -> bool {
 #[derive(Debug, Default)]
 pub struct Band {
     registered: bool,
+    edge: DockEdge,
     granted: Option<Rect>,
     reasserts: u8,
     /// An announcement arrived and no registration has gone through since. The announcement does not say WHO sent it: Explorer
@@ -117,6 +118,20 @@ impl Band {
     /// Brings the band in line with `want` (its thickness in device px; `None`: no band). `view`: the primary monitor's rectangle and
     /// its work area now (`None`: they could not be read; nothing is asked then, except giving the band back).
     pub fn apply(&mut self, api: &mut dyn AppBarCalls, want: Option<i32>, view: Option<(Rect, Rect)>) -> Applied {
+        self.apply_on(api, want, view, DockEdge::Bottom)
+    }
+
+    /// Reserve an edge, replacing the registration when the dock changes position.
+    pub fn apply_on(&mut self, api: &mut dyn AppBarCalls, want: Option<i32>, view: Option<(Rect, Rect)>, edge: DockEdge) -> Applied {
+        if self.edge != edge && want.is_some() {
+            if self.registered {
+                api.remove();
+                self.registered = false;
+            }
+            self.edge = edge;
+            self.reasserts = 0;
+            self.granted = None;
+        }
         let Some(thickness) = want else {
             if self.registered {
                 api.remove();
@@ -145,11 +160,12 @@ impl Band {
         }
         // the whole bottom edge is asked for; the system takes away what the Windows taskbar (and any toolbar that came first) holds,
         // then the band is cut to its thickness at the bottom of what is left
-        let mut rc = api.query(monitor);
-        rc.top = rc.bottom - thickness;
+        let mut logical = edge_axes(api.query(monitor), edge);
+        logical.top = logical.bottom - thickness;
+        let rc = edge_axes(logical, edge);
         if self.granted != Some(rc) {
             self.reasserts = 0;
-        } else if in_effect(rc, work) {
+        } else if in_effect(logical, edge_axes(work, edge)) {
             self.reasserts = 0;
             return Applied::Unchanged;
         } else if self.reasserts >= MAX_REASSERT {
@@ -223,6 +239,33 @@ mod tests {
             self.explorer_has_us = false;
             self.work = Rect::new(0, 0, 2560, 1440 - TASKBAR);
         }
+    }
+
+    #[test]
+    fn the_right_edge_reservation_uses_screen_coordinates_and_releases() {
+        struct RightBar(Fake);
+
+        impl AppBarCalls for RightBar {
+            fn register(&mut self) -> bool { self.0.register() }
+            fn query(&mut self, rc: Rect) -> Rect {
+                edge_axes(self.0.query(edge_axes(rc, DockEdge::Right)), DockEdge::Right)
+            }
+            fn set_pos(&mut self, rc: Rect) {
+                self.0.set_pos(edge_axes(rc, DockEdge::Right));
+            }
+            fn remove(&mut self) { self.0.remove(); }
+        }
+
+        let mut band = Band::new();
+        let mut bar = RightBar(Fake::new());
+        let monitor = edge_axes(MON, DockEdge::Right);
+        let work = edge_axes(bar.0.work, DockEdge::Right);
+        let expected = Rect::new(monitor.right - TASKBAR - BAND, monitor.top, monitor.right - TASKBAR, monitor.bottom);
+        assert_eq!(band.apply_on(&mut bar, Some(BAND), Some((monitor, work)), DockEdge::Right), Applied::Set(expected));
+        let work = edge_axes(bar.0.work, DockEdge::Right);
+        assert_eq!(band.apply_on(&mut bar, Some(BAND), Some((monitor, work)), DockEdge::Right), Applied::Unchanged);
+        assert_eq!(band.apply_on(&mut bar, None, None, DockEdge::Bottom), Applied::Released);
+        assert!(!band.registered());
     }
 
     /// One apply with the work area as it is now.

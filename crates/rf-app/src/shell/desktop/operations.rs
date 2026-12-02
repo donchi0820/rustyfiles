@@ -380,10 +380,10 @@ impl DesktopView {
         let (text, select_to) = rename_check::edit_text(&it.name, it.is_dir, shown);
         let hidden_ext = rename_check::hidden_extension(&it.name, it.is_dir, shown);
         let input = cx.new(|cx| InputState::new(window, cx).default_value(text));
-        let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| {
-            if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                this.commit_rename(window, cx);
-            }
+        let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| match ev {
+            InputEvent::PressEnter { .. } => this.commit_rename(window, cx),
+            InputEvent::Blur if !crate::fluent_menu::is_open(cx) => this.commit_rename(window, cx),
+            _ => {}
         });
         input.update(cx, |s, cx| {
             s.focus(window, cx);

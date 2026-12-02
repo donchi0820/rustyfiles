@@ -67,6 +67,32 @@ impl Workspace {
             Location::Path(p) if !rf_win::ftp::is_ftp(p) && rf_win::network::server_root(p).is_none() && crate::archive_view::split(p).is_none() => Some(p.clone()),
             _ => None,
         };
+        if self.picker.is_some() {
+            if let Location::Path(p) = &loc {
+                let candidate = resolve_typed_path(p, open_dir.as_deref());
+                if picker_file_check_possible(p, &candidate, &text, from_completion) {
+                    let probe = candidate.clone();
+                    let work = cx.background_spawn(async move { path_is_file_in_time(&probe, Instant::now()) });
+                    self.focus_active(window, cx);
+                    cx.spawn_in(window, async move |this, cx| {
+                        let is_file = work.await;
+                        let _ = this.update_in(cx, |ws, window, cx| ws.finish_picker_address(is_file, candidate, tab, window, cx));
+                    })
+                    .detach();
+                    cx.notify();
+                    return;
+                }
+                let dest = if p.is_relative() && open_dir.is_some() { Location::Path(candidate) } else { loc };
+                self.navigate(dest, window, cx);
+                self.focus_active(window, cx);
+                cx.notify();
+                return;
+            }
+            self.navigate(loc, window, cx);
+            self.focus_active(window, cx);
+            cx.notify();
+            return;
+        }
         let command_possible = command_possible(
             matches!(loc, Location::Path(_)),
             from_completion,
@@ -112,6 +138,34 @@ impl Workspace {
         }
         cx.notify();
     }
+
+    fn finish_picker_address(&mut self, is_file: bool, candidate: PathBuf, tab: Entity<FolderView>, window: &mut Window, cx: &mut Context<Self>) {
+        if is_file && self.picker.is_some() {
+            crate::picker::pick_address_file(self, tab, candidate, window, cx);
+            cx.notify();
+            return;
+        }
+        let loc = Location::Path(candidate);
+        if self.tabs.get(self.active).is_some_and(|t| t.view() == &tab) {
+            self.navigate(loc, window, cx);
+        } else {
+            tab.update(cx, |v, cx| v.navigate(loc, cx));
+        }
+        cx.notify();
+    }
+}
+
+fn has_trailing_sep(raw: &str) -> bool {
+    raw.trim().trim_matches('"').ends_with(['\\', '/'])
+}
+
+fn picker_file_check_possible(typed: &Path, candidate: &Path, raw_text: &str, from_completion: bool) -> bool {
+    !from_completion
+        && !has_trailing_sep(raw_text)
+        && !rf_win::ftp::is_ftp(typed)
+        && rf_win::network::server_root(typed).is_none()
+        && candidate.is_absolute()
+        && candidate.parent().is_some()
 }
 
 /// Is this Enter allowed to look at the disk and maybe start a program? Not for a completion that was picked, nor while a picker is
@@ -143,15 +197,28 @@ fn path_exists_in_time(p: &Path, began: Instant) -> bool {
     })
 }
 
+fn path_is_file_in_time(p: &Path, began: Instant) -> bool {
+    let left = LOOK_LIMIT.saturating_sub(began.elapsed()).max(Duration::from_millis(1));
+    let p = p.to_path_buf();
+    within(left, move || std::fs::metadata(&p).is_ok_and(|m| m.is_file())).unwrap_or_else(|| {
+        log::warn!("picker address: the disk did not answer in time; treating as folder");
+        false
+    })
+}
+
 /// The readings of the typed path as a place, in the order they are tried, with `.` and `..` folded away. A relative name is read
 /// against the open folder ONLY when there is one: the folder of the process (the system folder after an autostart) is not where the
 /// user is looking, and a file there must not hide a program (`notepad.exe`).
-fn place_readings(typed: &Path, open_dir: Option<&Path>) -> Vec<PathBuf> {
+fn resolve_typed_path(typed: &Path, open_dir: Option<&Path>) -> PathBuf {
     let one = match open_dir.filter(|_| typed.is_relative()) {
         Some(dir) => dir.join(typed),
         None => typed.to_path_buf(),
     };
-    vec![addrcmd::normalize_lexical(&one)]
+    addrcmd::normalize_lexical(&one)
+}
+
+fn place_readings(typed: &Path, open_dir: Option<&Path>) -> Vec<PathBuf> {
+    vec![resolve_typed_path(typed, open_dir)]
 }
 
 /// Does `p` exist (a folder or a file)? A path that exists but cannot be read counts: it is a place, and the folder view says why
@@ -314,6 +381,56 @@ mod tests {
         assert!(matches!(super::resolve_and_run("no-such-thing-rustyfiles", std::path::Path::new("no-such-thing-rustyfiles"), Some(&root)), super::Outcome::Neither));
         assert!(matches!(super::resolve_and_run("https://example.com", std::path::Path::new("https://example.com"), Some(&root)), super::Outcome::Neither));
         assert!(matches!(super::resolve_and_run(r"Z:\no\such\dir", std::path::Path::new(r"Z:\no\such\dir"), None), super::Outcome::Neither));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn picker_address_only_checks_disk_for_plausible_file_paths() {
+        use super::{picker_file_check_possible, resolve_typed_path};
+        use std::path::Path;
+
+        let open = Path::new(r"C:\Users\tb\Documents");
+        let check = |raw: &str, typed: &str, open_dir: Option<&Path>, from_completion: bool| {
+            let t = Path::new(typed);
+            let c = resolve_typed_path(t, open_dir);
+            picker_file_check_possible(t, &c, raw, from_completion)
+        };
+
+        assert!(check(r"C:\a\b.xpi", r"C:\a\b.xpi", None, false));
+        assert!(check(r#""C:\a\b.zip""#, r"C:\a\b.zip", None, false));
+        assert!(check("C:/a/b.txt", "C:/a/b.txt", None, false));
+        assert!(check(r"\\nas\share\file.txt", r"\\nas\share\file.txt", None, false));
+        assert!(check("file.xpi", "file.xpi", Some(open), false));
+
+        assert!(!check("file.xpi", "file.xpi", None, false), "relative without open_dir");
+        assert!(!check(r"C:\a\b.xpi", r"C:\a\b.xpi", None, true), "picked from completion");
+        assert!(!check(r"C:\a\dir\", r"C:\a\dir\", None, false), "trailing backslash");
+        assert!(!check("C:/a/dir/", "C:/a/dir/", None, false), "trailing forward slash");
+        assert!(!check(r"C:\", r"C:\", None, false), "drive root");
+        assert!(!check(r"\\nas", r"\\nas", None, false), "server root");
+        assert!(!check(r"\\nas\share", r"\\nas\share", None, false), "share root");
+        assert!(!check("ftp://host/file.txt", "ftp://host/file.txt", None, false), "FTP path");
+    }
+
+    #[test]
+    fn picker_file_check_distinguishes_files_archives_dirs_and_missing_paths() {
+        use std::time::Instant;
+        let root = std::env::temp_dir().join(format!("rf-picker-addr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        let txt = root.join("note.txt");
+        let xpi = root.join("ext.xpi");
+        let zip = root.join("pack.zip");
+        std::fs::write(&txt, b"hi").unwrap();
+        std::fs::write(&xpi, b"PK").unwrap();
+        std::fs::write(&zip, b"PK").unwrap();
+
+        assert!(super::path_is_file_in_time(&txt, Instant::now()));
+        assert!(super::path_is_file_in_time(&xpi, Instant::now()));
+        assert!(super::path_is_file_in_time(&zip, Instant::now()));
+        assert!(!super::path_is_file_in_time(&root.join("sub"), Instant::now()));
+        assert!(!super::path_is_file_in_time(&root.join("missing.txt"), Instant::now()));
+
         let _ = std::fs::remove_dir_all(&root);
     }
 }

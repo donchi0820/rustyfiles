@@ -2,8 +2,9 @@
 //!
 //! Capturing uses a keystroke interceptor, so the pressed keys never reach their current action
 //! (pressing Ctrl+N while recording does not open a window). Escape cancels. The new binding is
-//! stored in `settings.toml` → `[keybindings]` and bound immediately; bindings are additive, so
-//! the previous keys keep working until restart after a reset.
+//! stored in `settings.toml` → `[keybindings]` and bound immediately. It replaces the command's
+//! built-in keys, which are left unbound from the next start (`actions::bind_defaults`); until then,
+//! and after a reset until restart, the previous keys keep working too.
 
 use gpui_kit::*;
 
@@ -151,6 +152,42 @@ pub fn custom_keys(action: &str, cx: &App) -> Option<String> {
         .map(|(k, _)| k.clone())
 }
 
+/// The commands menus list with their built-in keys written out: those keys, and the command's action name.
+const MENU_KEYS: &[(&str, &str)] = &[
+    ("Enter", "OpenSelected"),
+    ("Ctrl+V", "PasteItems"),
+    ("Ctrl+Shift+C", "CopyPath"),
+    ("Ctrl+Alt+D", "DuplicateItems"),
+    ("Shift+Del", "DeletePermanently"),
+    ("Ctrl+Shift+S", "AddToShelf"),
+    ("F2", "RenameItem"),
+    ("Shift+F5", "CopyToOtherPane"),
+    ("Ctrl+Shift+`", "OpenTerminal"),
+    ("Alt+Enter", "Properties"),
+    ("Ctrl+R", "Refresh"),
+    ("Ctrl+Z", "Undo"),
+    ("Ctrl+Y", "Redo"),
+    ("Ctrl+H", "ToggleHidden"),
+    ("Ctrl+A", "SelectAll"),
+    ("Ctrl+,", "GoSettings"),
+    ("Ctrl+Shift+1", "ViewDetails"),
+    ("Ctrl+Shift+2", "ViewGrid"),
+    ("Ctrl+Shift+3", "ViewColumns"),
+    ("Ctrl+Shift+4", "ViewCards"),
+    ("Ctrl+Shift+5", "ViewList"),
+];
+
+/// The keys a menu shows beside a command it lists with its built-in keys `built_in` ("Ctrl+Shift+C"): the user's own when Settings ›
+/// Keyboard shortcuts gave the command some (they replace the built-in ones, `actions::bind_defaults`), else `built_in`.
+pub fn menu_keys(built_in: &'static str, cx: &App) -> SharedString {
+    MENU_KEYS
+        .iter()
+        .find(|(k, _)| *k == built_in)
+        .and_then(|(_, action)| custom_keys(action, cx))
+        .map(|keys| pretty(&keys).into())
+        .unwrap_or_else(|| built_in.into())
+}
+
 /// A shortcut as compared between commands: "Ctrl+Shift+K" and "ctrl-shift-k" are the same,
 /// as are the arrows and Del of the built-in list and the names GPUI gives those keys.
 pub fn canon(shown: &str) -> String {
@@ -203,6 +240,15 @@ pub fn reset(action: &str, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::pretty;
+
+    #[test]
+    fn the_commands_whose_keys_menus_show_are_commands_settings_lists() {
+        // (the action names a renamed command would no longer match; "Open" and "Redo" are not in Settings' list: they keep their keys)
+        let entries = crate::command_palette::shortcut_entries();
+        for (_, action) in super::MENU_KEYS {
+            assert!(entries.iter().any(|(_, _, a)| a == action) || ["OpenSelected", "Redo"].contains(action), "{action}");
+        }
+    }
 
     #[test]
     fn a_custom_shortcut_on_another_commands_keys_is_reported() {

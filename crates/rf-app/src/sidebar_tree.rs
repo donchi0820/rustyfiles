@@ -288,6 +288,7 @@ fn root_icon_names(kind: RootKind) -> &'static [&'static str] {
         RootKind::Profile => &["user-home", "folder-home"],
         RootKind::Fixed => &["drive-harddisk", "drive-harddisk-system"],
         RootKind::Removable => &["drive-removable-media", "drive-harddisk-usb", "drive-harddisk"],
+        RootKind::External => &["drive-harddisk-usb", "drive-harddisk"],
         RootKind::Network => &["network-server", "folder-remote"],
         RootKind::Optical => &["drive-optical", "drive-cdrom"],
     }
@@ -306,7 +307,11 @@ impl SidebarTree {
         // drives come and go: the roots follow the sidebar's own list of places
         let sub = cx.observe(&places, |t, _, cx| t.refresh_roots(cx));
         let tags_sub = cx.observe_global::<crate::tags::Tags>(|_, cx| cx.notify());
-        let theme_sub = cx.observe_global::<crate::settings::Settings>(|_, cx| cx.notify());
+        // (the settings say whether the cloud places are shown, and with them where a Google Drive volume stands: this fork)
+        let theme_sub = cx.observe_global::<crate::settings::Settings>(|t, cx| {
+            t.refresh_roots(cx);
+            cx.notify();
+        });
         let mut this = Self {
             model: NavTree::new(),
             places,
@@ -353,8 +358,13 @@ impl SidebarTree {
         if let Some(home) = self.home.clone() {
             specs.push(RootSpec { label: rf_core::history::display_name(&home), path: home, kind: RootKind::Profile });
         }
-        for d in &places.drives {
-            specs.push(RootSpec { path: d.root.clone(), label: crate::places::drive_name(d), kind: root_kind(d.kind) });
+        // a Google Drive volume stands with the cloud places, not here too (it stays here when that section is hidden; this
+        // fork, as the sidebar's own list of drives)
+        let cloud_shown = !cx.global::<crate::settings::Settings>().sidebar_hidden.iter().any(|h| h == "cloud");
+        for d in places.drives.iter().filter(|d| !(cloud_shown && crate::places::is_google_drive(d))) {
+            // (an external hard disk is a fixed disk to Windows; it gets the eject button all the same, discussion 762)
+            let kind = if d.external { RootKind::External } else { root_kind(d.kind) };
+            specs.push(RootSpec { path: d.root.clone(), label: crate::places::drive_name(d), kind });
         }
         let key: Vec<(PathBuf, String, RootKind)> = specs.iter().map(|s| (s.path.clone(), s.label.clone(), s.kind)).collect();
         if key == self.last_roots {
@@ -725,7 +735,7 @@ impl SidebarTree {
             Some(RootKind::Removable) => L::Usb,
             Some(RootKind::Network) => L::Network,
             Some(RootKind::Optical) => L::Disc3,
-            Some(RootKind::Fixed) => L::HardDrive,
+            Some(RootKind::Fixed | RootKind::External) => L::HardDrive,
             None if expanded => L::FolderOpen,
             None => L::Folder,
         }
@@ -825,7 +835,7 @@ impl SidebarTree {
         let (drop_bg, drop_border) = (p.selection, p.accent);
         let full_name = deep.then(|| SharedString::from(crate::rtl::display_text(&info.label)));
         // a USB stick's or a disc's root: "Güvenle çıkar" at the row's end, as in Explorer's navigation pane
-        let eject_letter = matches!(root, Some(RootKind::Removable | RootKind::Optical))
+        let eject_letter = matches!(root, Some(RootKind::Removable | RootKind::Optical | RootKind::External))
             .then(|| info.path.to_str().and_then(|s| s.chars().next()).filter(|c| c.is_ascii_alphabetic()))
             .flatten();
         let eject_hover = p.pressed;
@@ -1106,7 +1116,23 @@ impl Workspace {
 
     /// Adds the "Klasörler" section to the sidebar column (when the setting is on, the sidebar is not the rail) and the sidebar's own
     /// menu on a right click in it (the sidebar's rows that have a menu of their own keep it).
-    pub(super) fn append_tree(&mut self, col: Stateful<Div>, cur: &Location, shown_elsewhere: bool, rail: bool, p: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+    ///
+    /// `heading` is the heading to draw over the tree in place of the plain "Klasörler", and `folded` whether its section is
+    /// folded, which leaves the tree out; `fill` is the thin colour behind the tree's rows (this fork: the heading takes a
+    /// name, a colour and a fold as the sidebar's sections do, see `workspace.rs`).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn append_tree(
+        &mut self,
+        col: Stateful<Div>,
+        cur: &Location,
+        shown_elsewhere: bool,
+        rail: bool,
+        heading: Option<AnyElement>,
+        folded: bool,
+        fill: Option<Hsla>,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         if rail {
             return col;
         }
@@ -1128,13 +1154,13 @@ impl Workspace {
         });
         view.update(cx, |t, cx| t.sync(path.as_deref(), shown_elsewhere, lens, cx));
         // (room for the sideways bar under the last row, so that the bar never covers a folder)
-        let bar = view.read(cx).sideways_state().is_some();
-        col.track_scroll(&self.side_tree.scroll).child(
-            v_flex()
-                .when(bar, |d| d.pb(px(BAR_H)))
-                .child(div().px_2().pt_3().pb_1().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(p.text_tertiary).child(t!("Klasörler")))
-                .child(view),
-        )
+        let bar = !folded && view.read(cx).sideways_state().is_some();
+        let heading = heading
+            .unwrap_or_else(|| div().px_2().pt_3().pb_1().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(p.text_tertiary).child(t!("Klasörler")).into_any_element());
+        col.track_scroll(&self.side_tree.scroll).child(v_flex().when(bar, |d| d.pb(px(BAR_H))).child(heading).when(!folded, |d| match fill {
+            Some(c) => d.child(div().w_full().flex_shrink_0().rounded(theme::RADIUS_SM).bg(c).child(view)),
+            None => d.child(view),
+        }))
     }
 
     /// The sideways bar: a thin scrollbar at the sidebar's bottom edge, there only while a row is deep enough for the tree to

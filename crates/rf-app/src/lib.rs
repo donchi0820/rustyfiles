@@ -62,6 +62,10 @@ mod nav_touch;
 mod ui_stall;
 mod places;
 mod settings;
+// (this fork: the sidebar as its user arranges it)
+mod sidebar_order;
+mod virtual_folders;
+mod virtual_window;
 mod settings_merge;
 mod shellless;
 pub mod shell;
@@ -947,6 +951,8 @@ pub fn main() {
         start_mark("app running");
         gpui_kit::init(cx);
         ui_stall::start(cx);
+        // (always on and cheap: a line in the log when the window stops answering for a second or more, issue 748)
+        rf_win::ui_watch::start(if dock { "dock" } else { "file manager" });
         cx.set_global(settings::Settings::load());
         start_mark("settings loaded");
         // (an update may have written the shortcuts again: the chosen icon goes back on them)

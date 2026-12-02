@@ -15,6 +15,7 @@ use gpui_kit::*;
 use rf_core::Location;
 use rustyfiles_dialog::proto::{Mode, Request, Response, first_ext, read_msg, write_msg};
 
+use crate::folder_view::FolderView;
 use crate::t;
 use crate::theme::{self, Palette};
 use crate::workspace::Workspace;
@@ -696,31 +697,87 @@ pub(crate) fn accept(ws: &mut Workspace, window: &mut Window, cx: &mut Context<W
                 }
             }
             if target.exists() && s.req.overwrite_prompt {
-                let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                let ws_handle = cx.entity().downgrade();
-                let t2 = target.clone();
-                crate::prompt::show(
-                    format!("{name} {}", t!("zaten var.")),
-                    Some(t!("Değiştirmek istiyor musunuz?").to_string()),
-                    None,
-                    vec![
-                        crate::prompt::Button::new(t!("Değiştir"), crate::prompt::Kind::Primary, move |_, window, cx| {
-                            if let Some(ws) = ws_handle.upgrade() {
-                                let p = t2.clone();
-                                ws.update(cx, |ws, _| finish(ws, vec![p], window));
-                            }
-                            Ok(())
-                        }),
-                        crate::prompt::Button::cancel(),
-                    ],
-                    window,
-                    cx,
-                );
+                confirm_overwrite(target, window, cx);
                 return;
             }
             finish(ws, vec![target], window);
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum AddressFileAction {
+    Finish(PathBuf),
+    ConfirmOverwrite { target: PathBuf, parent: Option<PathBuf>, name: String },
+    Navigate(PathBuf),
+}
+
+pub(crate) fn address_file_action(mode: Mode, overwrite_prompt: bool, path: PathBuf) -> AddressFileAction {
+    match mode {
+        Mode::Open => AddressFileAction::Finish(path),
+        Mode::Save if !overwrite_prompt => AddressFileAction::Finish(path),
+        Mode::Save => AddressFileAction::ConfirmOverwrite {
+            parent: path.parent().map(Path::to_path_buf),
+            name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            target: path,
+        },
+        Mode::Folder => AddressFileAction::Navigate(path.parent().map(Path::to_path_buf).unwrap_or(path)),
+    }
+}
+
+pub(crate) fn pick_address_file(ws: &mut Workspace, tab: Entity<FolderView>, path: PathBuf, window: &mut Window, cx: &mut Context<Workspace>) {
+    let Some(s) = ws.picker() else { return };
+    match address_file_action(s.req.mode, s.req.overwrite_prompt, path) {
+        AddressFileAction::Finish(target) => finish(ws, vec![target], window),
+        AddressFileAction::ConfirmOverwrite { target, parent, name } => {
+            if let Some(parent) = parent {
+                let same_dir = tab.read(cx).current_dir().is_some_and(|d| d.as_os_str().eq_ignore_ascii_case(parent.as_os_str()));
+                if same_dir {
+                    if !name.is_empty() {
+                        tab.update(cx, |v, cx| v.select_now(name.clone(), cx));
+                    }
+                } else {
+                    if !name.is_empty() {
+                        tab.update(cx, |v, _| v.set_reselect(name.clone()));
+                    }
+                    tab.update(cx, |v, cx| v.navigate(Location::Path(parent), cx));
+                }
+            }
+            s.touched.set(true);
+            *s.last_selection.borrow_mut() = vec![target.clone()];
+            s.name.update(cx, |st, cx| st.set_value(name, window, cx));
+            confirm_overwrite(target, window, cx);
+        }
+        AddressFileAction::Navigate(dir) => {
+            tab.update(cx, |v, cx| v.navigate(Location::Path(dir), cx));
+            if ws.active_view() == tab {
+                ws.focus_active(window, cx);
+            }
+        }
+    }
+}
+
+fn confirm_overwrite(target: PathBuf, window: &mut Window, cx: &mut Context<Workspace>) {
+    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let ws_handle = cx.entity().downgrade();
+    let t2 = target.clone();
+    crate::prompt::show(
+        format!("{name} {}", t!("zaten var.")),
+        Some(t!("Değiştirmek istiyor musunuz?").to_string()),
+        None,
+        vec![
+            crate::prompt::Button::new(t!("Değiştir"), crate::prompt::Kind::Primary, move |_, window, cx| {
+                if let Some(ws) = ws_handle.upgrade() {
+                    let p = t2.clone();
+                    ws.update(cx, |ws, _| finish(ws, vec![p], window));
+                }
+                Ok(())
+            }),
+            crate::prompt::Button::cancel(),
+        ],
+        window,
+        cx,
+    );
 }
 
 fn tell(msg: &str, window: &mut Window, cx: &mut App) {
@@ -878,6 +935,30 @@ mod tests {
         assert_eq!(resolve(Some(Path::new(r"C:\a")), "b.txt"), Some(PathBuf::from(r"C:\a\b.txt")));
         assert_eq!(resolve(None, r"D:\x.txt"), Some(PathBuf::from(r"D:\x.txt")));
         assert_eq!(resolve(None, "x.txt"), None);
+    }
+
+    #[test]
+    fn address_file_action_handles_open_save_and_folder_modes() {
+        use super::{AddressFileAction, address_file_action};
+        use rustyfiles_dialog::proto::Mode;
+
+        let xpi = PathBuf::from(r"C:\Users\tb\Documents\firefox-extensions\Picket Domain Router-2.0.3.xpi");
+        let zip = PathBuf::from(r"C:\Users\tb\archive.zip");
+        assert_eq!(address_file_action(Mode::Open, true, xpi.clone()), AddressFileAction::Finish(xpi.clone()));
+        assert_eq!(address_file_action(Mode::Open, false, zip.clone()), AddressFileAction::Finish(zip));
+        assert_eq!(address_file_action(Mode::Save, false, xpi.clone()), AddressFileAction::Finish(xpi.clone()));
+        assert_eq!(
+            address_file_action(Mode::Save, true, xpi.clone()),
+            AddressFileAction::ConfirmOverwrite {
+                target: xpi.clone(),
+                parent: Some(PathBuf::from(r"C:\Users\tb\Documents\firefox-extensions")),
+                name: "Picket Domain Router-2.0.3.xpi".into(),
+            }
+        );
+        assert_eq!(
+            address_file_action(Mode::Folder, false, xpi),
+            AddressFileAction::Navigate(PathBuf::from(r"C:\Users\tb\Documents\firefox-extensions"))
+        );
     }
 }
 

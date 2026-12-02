@@ -540,7 +540,7 @@ fn xml_text(s: &str) -> String {
 
 /// The profile Windows keeps for a home network: its name, how it lets a device in, the password. As Windows' own flyout writes
 /// it for a network the user ticked "connect automatically" on. `None` for a kind of network this does not connect.
-pub fn profile_xml(ssid: &str, auth: Auth, password: &str) -> Option<String> {
+pub fn profile_xml(ssid: &str, auth: Auth, password: &str, auto: bool) -> Option<String> {
     let authentication = match auth {
         Auth::Wpa2 => "WPA2PSK",
         Auth::Wpa3 => "WPA3SAE",
@@ -548,9 +548,10 @@ pub fn profile_xml(ssid: &str, auth: Auth, password: &str) -> Option<String> {
     };
     let hex: String = ssid.bytes().map(|b| format!("{b:02X}")).collect();
     let (name, key) = (xml_text(ssid), xml_text(password));
+    let mode = if auto { "auto" } else { "manual" };
     Some(format!(
         "<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>{name}</name><SSIDConfig><SSID><hex>{hex}</hex><name>{name}</name></SSID></SSIDConfig>\
-<connectionType>ESS</connectionType><connectionMode>auto</connectionMode><MSM><security><authEncryption><authentication>{authentication}</authentication><encryption>AES</encryption>\
+<connectionType>ESS</connectionType><connectionMode>{mode}</connectionMode><MSM><security><authEncryption><authentication>{authentication}</authentication><encryption>AES</encryption>\
 <useOneX>false</useOneX></authEncryption><sharedKey><keyType>passPhrase</keyType><protected>false</protected><keyMaterial>{key}</keyMaterial></sharedKey></security></MSM></WLANProfile>"
     ))
 }
@@ -558,12 +559,12 @@ pub fn profile_xml(ssid: &str, auth: Auth, password: &str) -> Option<String> {
 /// How long Windows is given to connect with a typed password before its profile is taken away again.
 const JOIN_WAIT: Duration = Duration::from_secs(15);
 
-fn connect_with_password_blocking(ssid: &str, password: &str) -> Result<(), String> {
+fn connect_with_password_blocking(ssid: &str, password: &str, auto: bool) -> Result<(), String> {
     let wlan = Wlan::open().ok_or("the Wi-Fi service did not answer")?;
     let guid = wlan.interface().ok_or("no Wi-Fi interface")?;
     let list = merged(wlan.networks(&guid).map_err(|c| format!("no list of networks ({c})"))?);
     let network = list.iter().find(|n| n.ssid == ssid).ok_or("the network is not in range any more")?;
-    let xml = profile_xml(ssid, network.auth, password).ok_or("this kind of network is not connected from here")?;
+    let xml = profile_xml(ssid, network.auth, password, auto).ok_or("this kind of network is not connected from here")?;
     let (xml_w, name_w) = (crate::wide::wide(&xml), crate::wide::wide(ssid));
     let set = |flags: u32| {
         let mut reason = 0u32;
@@ -606,10 +607,10 @@ fn connect_with_password_blocking(ssid: &str, password: &str) -> Result<(), Stri
 }
 
 /// The user typed a network's password in the panel: see the module docs. Returns at once; the list that follows tells whether it
-/// is connected.
-pub fn connect_with_password(ssid: &str, password: &str) {
+/// is connected. `auto`: Windows connects to the network by itself from now on (else only when asked, here or in Windows).
+pub fn connect_with_password(ssid: &str, password: &str, auto: bool) {
     let (ssid, password) = (ssid.to_string(), password.to_string());
-    on_a_thread("connect with a password", move || connect_with_password_blocking(&ssid, &password));
+    on_a_thread("connect with a password", move || connect_with_password_blocking(&ssid, &password, auto));
 }
 
 fn on_a_thread(what: &'static str, work: impl FnOnce() -> Result<(), String> + Send + 'static) {
@@ -664,17 +665,19 @@ mod tests {
 
     #[test]
     fn a_home_networks_profile_is_written_as_windows_writes_one() {
-        let xml = profile_xml("Ev Ağı", Auth::Wpa2, "gizli-şifre-1").unwrap();
+        let xml = profile_xml("Ev Ağı", Auth::Wpa2, "gizli-şifre-1", true).unwrap();
+        let by_hand = profile_xml("Ev Ağı", Auth::Wpa2, "gizli-şifre-1", false).unwrap();
+        assert_eq!(by_hand, xml.replace("<connectionMode>auto</connectionMode>", "<connectionMode>manual</connectionMode>"));
         assert!(xml.starts_with("<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\">"));
         assert!(xml.contains("<name>Ev Ağı</name><SSIDConfig><SSID><hex>45762041C49FC4B1</hex><name>Ev Ağı</name></SSID></SSIDConfig>"), "{xml}");
         assert!(xml.contains("<connectionType>ESS</connectionType><connectionMode>auto</connectionMode>"));
         assert!(xml.contains("<authentication>WPA2PSK</authentication><encryption>AES</encryption><useOneX>false</useOneX>"));
         assert!(xml.contains("<keyType>passPhrase</keyType><protected>false</protected><keyMaterial>gizli-şifre-1</keyMaterial>"));
         assert!(xml.ends_with("</WLANProfile>") && !xml.contains('\n'));
-        assert!(profile_xml("Ev", Auth::Wpa3, "12345678").unwrap().contains("<authentication>WPA3SAE</authentication>"));
-        assert_eq!(profile_xml("İş", Auth::Other, "12345678"), None);
+        assert!(profile_xml("Ev", Auth::Wpa3, "12345678", true).unwrap().contains("<authentication>WPA3SAE</authentication>"));
+        assert_eq!(profile_xml("İş", Auth::Other, "12345678", true), None);
         // what XML reads as its own is written as text
-        let odd = profile_xml("A&B <ev>", Auth::Wpa2, "p<a>&\"s's").unwrap();
+        let odd = profile_xml("A&B <ev>", Auth::Wpa2, "p<a>&\"s's", true).unwrap();
         assert!(odd.contains("<name>A&amp;B &lt;ev&gt;</name>") && odd.contains("<keyMaterial>p&lt;a&gt;&amp;&quot;s&apos;s</keyMaterial>"), "{odd}");
         assert!(odd.contains("<hex>41264220 3C65763E".replace(' ', "").as_str()));
         // a password of a home network is 8 to 63 characters

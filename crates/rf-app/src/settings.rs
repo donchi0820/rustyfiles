@@ -180,6 +180,24 @@ pub enum DockSearch {
     Hidden,
 }
 
+/// The edge on which the dock is placed. Older settings keep the bottom dock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum DockPosition {
+    #[default]
+    Bottom,
+    Right,
+}
+
+impl DockPosition {
+    pub fn edge(self) -> rf_win::dock::layout::DockEdge {
+        match self {
+            Self::Bottom => rf_win::dock::layout::DockEdge::Bottom,
+            Self::Right => rf_win::dock::layout::DockEdge::Right,
+        }
+    }
+}
+
 /// Settings -> Dock: which dock shows which running app when there is a dock on every monitor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -594,6 +612,26 @@ pub struct Settings {
     pub explorer_sidebar_width: Option<f32>,
     /// Sidebar sections the user turned off ("drives", "cloud", "libraries", "network", "tags").
     pub sidebar_hidden: Vec<String>,
+    /// This fork's own, all empty until the user arranges the sidebar (`crate::sidebar_order`). The sections in the order the
+    /// user dragged them to ("tags", "cloud" ...); one not named keeps its usual place after them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sidebar_order: Vec<String>,
+    /// The sections folded by a click on their heading ("pins" too); they stay folded over a restart.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sidebar_collapsed: Vec<String>,
+    /// The rows of a section in the order the user dragged them to, by section ("drives" → ["d:\\", "c:\\"]). The drives'
+    /// order holds wherever the drives are listed.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub sidebar_item_order: std::collections::BTreeMap<String, Vec<String>>,
+    /// The user's own names for the sections' headings, by section.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub sidebar_section_names: std::collections::BTreeMap<String, String>,
+    /// The colour behind a section's heading, by section: a name of `sidebar_order::COLORS` or "#RRGGBB".
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub sidebar_section_colors: std::collections::BTreeMap<String, String>,
+    /// The user's own names for the drives, by letter ("G" → "Company"): shown as "Company (G:)" wherever the drive is named.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub drive_labels: std::collections::BTreeMap<String, String>,
     /// The sidebar's text size, percent of the usual like `text_percent` (87, 93, 100 or 112); 0 = the same as the window's
     /// (issue 266: the sidebar denser without the rest of the window changing).
     #[serde(skip_serializing_if = "is_zero_u16")]
@@ -1045,6 +1083,8 @@ pub struct Settings {
     pub dock_enabled: bool,
     /// The dock keeps other windows from going under it (it registers as an application desktop toolbar).
     pub dock_reserve: bool,
+    /// Place the dock on the bottom or right edge.
+    pub dock_position: DockPosition,
     /// The city the dock's weather is for. Empty: no weather and no network request.
     pub dock_weather_city: String,
     /// The dock's weather is for the PC's approximate position from Windows' location service (off by default). The order: the position
@@ -1261,6 +1301,12 @@ impl Default for Settings {
             sidebar_compact: false,
             explorer_sidebar_width: None,
             sidebar_hidden: Vec::new(),
+            sidebar_order: Vec::new(),
+            sidebar_collapsed: Vec::new(),
+            sidebar_item_order: Default::default(),
+            sidebar_section_names: Default::default(),
+            sidebar_section_colors: Default::default(),
+            drive_labels: Default::default(),
             drive_places: Vec::new(),
             drive_place_icons: Vec::new(),
             home_hidden: Vec::new(),
@@ -1453,6 +1499,7 @@ impl Default for Settings {
             palette_folder_history: true,
             dock_enabled: false,
             dock_reserve: true,
+            dock_position: DockPosition::Bottom,
             dock_weather_city: String::new(),
             dock_weather_location: false,
             dock_own_start: true,
@@ -1909,6 +1956,7 @@ impl Settings {
         rf_win::shell::set_terminal(&self.terminal_path);
         rf_win::git_program::set(&self.git_path);
         rf_win::drives::set_hidden(rf_win::drives::mask_of_letters(&self.hidden_drives));
+        crate::sidebar_order::set_labels(&self.drive_labels);
         // (a text that is no colour is no colour: Windows' accent)
         rf_win::accent::set_override(rf_win::accent::parse_hex(&self.accent_color));
         crate::background::sync_tray(self.run_in_background);
@@ -2551,12 +2599,16 @@ dock_own_notifications = 3
 
     #[test]
     fn the_dock_settings_round_trip() {
-        let s = Settings { dock_enabled: true, dock_reserve: false, dock_weather_city: "Erzincan".into(), ..Default::default() };
+        use super::DockPosition;
+        assert_eq!(Settings::default().dock_position, DockPosition::Bottom);
+        let s = Settings { dock_enabled: true, dock_reserve: false, dock_position: DockPosition::Right, dock_weather_city: "Erzincan".into(), ..Default::default() };
         let text = toml::to_string_pretty(&s).unwrap();
         let back = Settings::parse_lenient(&text).unwrap();
         assert!(back.dock_enabled);
         assert!(!back.dock_reserve);
         assert_eq!(back.dock_weather_city, "Erzincan");
+        assert_eq!(back.dock_position, DockPosition::Right);
+        assert_eq!(back.dock_position.edge(), rf_win::dock::layout::DockEdge::Right);
     }
 
     #[test]

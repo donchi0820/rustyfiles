@@ -22,6 +22,8 @@ pub struct LookSettings {
     /// Arka plan rengi (0xRRGGBB), `None` = arka plan olduğu gibi.
     pub look_backdrop_color: Option<u32>,
     pub look_topmost: bool,
+    /// The one-time switch of "Keep on top" to off has been made (see `load`).
+    pub look_topmost_settled: bool,
     pub look_show_in_taskbar: bool,
     /// Boşluğu basılı tutup bırakınca kapan.
     pub look_hold_to_close: bool,
@@ -54,7 +56,8 @@ impl Default for LookSettings {
             look_tray_icon: true,
             look_backdrop: LookBackdrop::Mica,
             look_backdrop_color: None,
-            look_topmost: true,
+            look_topmost: false,
+            look_topmost_settled: true,
             look_show_in_taskbar: false,
             look_hold_to_close: true,
             look_close_on_lost_focus: false,
@@ -94,7 +97,19 @@ impl LookSettings {
     }
 
     pub fn load() -> LookSettings {
-        path().map(|p| LookSettings::load_from(&p)).unwrap_or_default()
+        let Some(p) = path() else { return LookSettings::default() };
+        let mut s = LookSettings::load_from(&p);
+        // Keep on top is off by default now, as Quick Look on the Mac goes behind when another app comes forward (the owner's call,
+        // 2026-12-02, after a Discord report). A file from before had it on by default for everyone: it is turned off once; turned on
+        // again after that, it stays on.
+        if !s.look_topmost_settled {
+            s.look_topmost = false;
+            s.look_topmost_settled = true;
+            if p.exists() {
+                s.save_to(&p);
+            }
+        }
+        s
     }
 
     pub fn load_from(p: &Path) -> LookSettings {
@@ -154,7 +169,7 @@ mod tests {
     #[test]
     fn defaults_follow_quicklook() {
         let s = LookSettings::default();
-        assert!(s.look_topmost && !s.look_system_wide && s.look_hold_to_close && s.look_transition && !s.look_focus_on_open);
+        assert!(!s.look_topmost && !s.look_system_wide && s.look_hold_to_close && s.look_transition && !s.look_focus_on_open);
         assert_eq!(s.look_ext_blocklist, ".insv");
         assert_eq!(s.look_volume, 1.0);
     }

@@ -231,6 +231,8 @@ pub struct CcView {
     wifi_asking: Option<String>,
     wifi_input: Option<Entity<InputState>>,
     wifi_bad: bool,
+    /// The "Connect automatically" row under the field: ticked each time a password is asked for.
+    wifi_auto: bool,
     /// The Bluetooth device (its address) whose sound was asked to connect (`true`) or to let go, and when.
     bt_busy: Option<(String, bool, Instant)>,
     /// The slider being dragged right now.
@@ -326,6 +328,7 @@ impl CcView {
             wifi_asking: None,
             wifi_input: None,
             wifi_bad: false,
+            wifi_auto: true,
             bt_busy: None,
             drag: None,
             vol_drag: None,
@@ -455,10 +458,11 @@ impl CcView {
             sound: !self.sound_sides(cx).is_empty(),
             brightness: if hidden("brightness", cx) { 0 } else { self.brightness.iter().filter(|b| b.available).count() },
             // (the mixer's rows are the programs that play now)
-            // (and the password's row in Wi-Fi's, while one is asked for)
+            // (and the password's two rows in Wi-Fi's, while one is asked for)
             detail: self.detail_now().map(|d| {
                 let mixer = if d == Detail::Mixer { cc_model::mixer_rows(self.mixer.len()) } else { 0 };
-                let asking = usize::from(d == Detail::Wifi && self.wifi_asking.is_some());
+                // (two: the field, and "Connect automatically" under it)
+                let asking = 2 * usize::from(d == Detail::Wifi && self.wifi_asking.is_some());
                 (d, cc_model::detail_rows(d, audio.as_ref(), self.mic.as_ref(), wifi.as_ref(), bt.as_ref(), net.as_ref()) + mixer + asking)
             }),
         }
@@ -766,6 +770,7 @@ impl CcView {
                 });
                 self.wifi_asking = Some(ssid.to_string());
                 self.wifi_bad = false;
+                self.wifi_auto = true;
             }
             self.refit(cx);
         } else {
@@ -786,7 +791,7 @@ impl CcView {
             self.wifi_bad = true;
             return cx.notify();
         }
-        wifi::connect_with_password(&ssid, &password);
+        wifi::connect_with_password(&ssid, &password, self.wifi_auto);
         input.update(cx, |s, cx| s.set_value("", window, cx));
         self.wifi_asking = None;
         self.joining = Some((ssid, Instant::now()));
@@ -1656,6 +1661,12 @@ impl CcView {
     /// it is a choice (a keyboard stop, lit under the pointer); without, a line to read.
     #[allow(clippy::too_many_arguments)]
     fn detail_row(&self, id: (&'static str, usize), icon: Option<L>, text: String, note: Option<String>, mark: Option<L>, look: &Look, click: Option<RowClick>, cx: &mut Context<Self>) -> AnyElement {
+        self.detail_row_body(id, icon, div().flex_1().min_w_0().truncate().child(text), note, mark, look, click, cx)
+    }
+
+    /// A [`Self::detail_row`] whose middle is `body` (it takes the room that is left).
+    #[allow(clippy::too_many_arguments)]
+    fn detail_row_body(&self, id: (&'static str, usize), icon: Option<L>, body: impl IntoElement, note: Option<String>, mark: Option<L>, look: &Look, click: Option<RowClick>, cx: &mut Context<Self>) -> AnyElement {
         let (hover, pressed) = (look.pal.hover_fill().hsla(), look.pal.pressed_fill().hsla());
         let secondary = look.pal.text_secondary().hsla();
         let ring = look.accent;
@@ -1671,7 +1682,7 @@ impl CcView {
             .border_color(transparent_black())
             .text_sm()
             .child(div().w(px(14.)).flex_shrink_0().children(icon.map(|i| Icon::new(i).size(px(14.)).text_color(look.pal.text().hsla()))))
-            .child(div().flex_1().min_w_0().truncate().child(text))
+            .child(body)
             .children(note.map(|n| div().flex_shrink_0().text_xs().text_color(secondary).child(n)))
             .children(mark.map(|m| Icon::new(m).size(px(12.)).flex_shrink_0().text_color(secondary)));
         match click {
@@ -1770,12 +1781,29 @@ impl CcView {
                     // the network whose password is asked for: the field, right under its row
                     if self.wifi_asking.as_deref() == Some(n.ssid.as_str()) {
                         rows.extend(self.wifi_password_row(look, cx));
+                        rows.push(self.wifi_auto_row(look, cx));
                     }
                 }
             }
         }
         rows.push(self.detail_link("cc-wifi-settings", t!("Wi-Fi ayarları"), "ms-settings:network-wifi", look, cx));
         (self.detail_head(cc_model::wifi_title(&w), Some((RadioKind::WiFi, w.power)), look, cx), rows)
+    }
+
+    /// "Connect automatically", under the password's field. The field gets the keyboard back after a press: the row takes it, and
+    /// Enter must still connect.
+    fn wifi_auto_row(&self, look: &Look, cx: &mut Context<Self>) -> AnyElement {
+        let click: RowClick = Rc::new(|this, window, cx| {
+            this.wifi_auto = !this.wifi_auto;
+            if let Some(input) = &this.wifi_input {
+                input.update(cx, |s, cx| s.focus(window, cx));
+            }
+            cx.notify();
+        });
+        let mark = if self.wifi_auto { L::SquareCheck } else { L::Square };
+        let body = div().flex_1().min_w_0().truncate().text_xs().child(t!("Otomatik bağlan"));
+        // (measured on the user's screen: so the box stands under the left edge of the field above, and its text under the field's text)
+        v_flex().flex_shrink_0().pl(px(20.)).child(self.detail_row_body(("cc-wifi-auto", 0), Some(mark), body, None, None, look, Some(click), cx)).into_any_element()
     }
 
     /// The row with the field for a network's password, and the button that connects with it.
@@ -1834,14 +1862,28 @@ impl CcView {
                     let state = match busy {
                         Some(true) => Some(t!("Bağlanıyor…")),
                         Some(false) => Some(t!("Bağlantı kesiliyor…")),
-                        None => d.connected.then_some(t!("Bağlı")),
+                        None => d.connected.then(|| crate::i18n::t(cc_model::bt_connected_key(d.voice, d.music))),
                     };
-                    let note: Vec<String> = d.battery.map(|level| (words.pct)(level)).into_iter().chain(state.map(str::to_string)).collect();
+                    // what it says goes under its name; the battery stands alone at the right, for a connected device only (Windows keeps
+                    // the last level of one that is gone, on a node that stays)
+                    let battery = d.battery.filter(|_| d.connected).map(|level| (words.pct)(level));
                     let click: Option<RowClick> = d.address.clone().filter(|_| d.audio).map(|address| {
                         let connected = d.connected;
                         Rc::new(move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| this.choose_bt(&address, connected, cx)) as RowClick
                     });
-                    rows.push(self.detail_row(("cc-bt-device", i), Some(icon), d.name.clone(), (!note.is_empty()).then(|| note.join(" · ")), None, look, click, cx));
+                    let row = match state {
+                        Some(state) => {
+                            // (two lines in the height of one row, so that the card's height stays what `cc_model` counts)
+                            let body = v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .child(div().line_height(px(15.)).truncate().child(d.name.clone()))
+                                .child(div().text_size(px(11.)).line_height(px(13.)).text_color(look.pal.text_secondary().hsla()).truncate().child(state));
+                            self.detail_row_body(("cc-bt-device", i), Some(icon), body, battery, None, look, click, cx)
+                        }
+                        None => self.detail_row(("cc-bt-device", i), Some(icon), d.name.clone(), battery, None, look, click, cx),
+                    };
+                    rows.push(row);
                 }
             }
         }

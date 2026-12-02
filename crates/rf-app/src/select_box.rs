@@ -255,6 +255,18 @@ impl SelectView {
         let focus = cx.focus_handle();
         let mut subs = vec![cx.observe_window_activation(window, |this: &mut Self, window, cx| {
             if !window.is_window_active() {
+                let wid = window.window_handle().window_id();
+                if crate::fluent_menu::is_open_for(wid, cx) {
+                    let weak = cx.entity().downgrade();
+                    crate::fluent_menu::on_dismiss_for(
+                        wid,
+                        move |cx| {
+                            let _ = weak.update(cx, |this, cx| this.dismiss(cx));
+                        },
+                        cx,
+                    );
+                    return;
+                }
                 this.dismiss(cx);
             }
         })];

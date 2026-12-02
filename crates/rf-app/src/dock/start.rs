@@ -552,6 +552,15 @@ impl StartView {
         }
     }
 
+    /// Opens the text-box right-click menu for the search field at `screen_pos` (logical screen coords).
+    pub fn open_field_menu(&mut self, screen_pos: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.open() {
+            self.focus_field(window, cx);
+            let at = screen_pos - window.bounds().origin;
+            crate::text_menu::show_at(&self.input, at, window, cx);
+        }
+    }
+
     /// The window is on the screen: the glass goes on, the keyboard goes to the field.
     pub fn on_shown(&mut self, dark: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.popup.is_none() && self.shown {

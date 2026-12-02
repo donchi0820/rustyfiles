@@ -18,12 +18,17 @@ pub fn make_mkv(name: &str, video: &[&str], audio: &[&str], mux: &[&str]) -> Pat
     }
     let ext = out.extension().unwrap().to_str().unwrap().to_string();
     let tmp = out.with_file_name(format!("part-{name}"));
+    let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
     let mut c = Command::new("ffmpeg");
     c.args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-f", "lavfi", "-i", "sine=f=440:r=48000:d=3", "-t", "3"]);
     c.args(video).args(audio).args(mux).args(["-f", if ext == "webm" { "webm" } else { "matroska" }]).arg(&tmp);
     let status = c.status().expect("ffmpeg");
     assert!(status.success(), "ffmpeg could not make {name}");
-    std::fs::rename(&tmp, &out).unwrap();
+    // (another test making the same clip at the same time may have put it there first)
+    if std::fs::rename(&tmp, &out).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        assert!(out.exists(), "could not put {} in place", out.display());
+    }
     out
 }
 

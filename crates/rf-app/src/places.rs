@@ -69,7 +69,94 @@ mod pin_label_tests {
     }
 }
 
+/// The drives in the order the user dragged them to in the sidebar (`sidebar_item_order["drives"]`); the others after them.
+fn in_saved_order(drives: Vec<Drive>, cx: &gpui_kit::App) -> Vec<Drive> {
+    match cx.global::<crate::settings::Settings>().sidebar_item_order.get("drives") {
+        Some(order) => crate::sidebar_order::ordered(drives, order, drive_key),
+        None => drives,
+    }
+}
+
+/// How a drive is named in the saved order of the rows.
+pub fn drive_key(d: &Drive) -> String {
+    crate::sidebar_order::key_of(&d.root.to_string_lossy())
+}
+
+/// The name a cloud place is shown with: the user's own name for the drive when the place is a drive's root (a Google Drive
+/// volume), else its title.
+pub fn cloud_title(c: &Pinned) -> String {
+    match crate::settings_view::drive_letter(&c.path).and_then(|l| Some((crate::sidebar_order::label_of(l)?, l))) {
+        Some((label, letter)) => crate::sidebar_order::labelled(&label, letter),
+        None => crate::i18n::td(&c.title),
+    }
+}
+
+/// Whether the drive is a Google Drive for desktop volume: it is listed with the cloud places, not with the drives.
+pub fn is_google_drive(d: &Drive) -> bool {
+    d.kind != DriveKind::Network && is_google_drive_volume(&d.label, &d.fs)
+}
+
+/// A volume of Google Drive for desktop, by its name and file system.
+///
+/// The name is "Google Drive" with one account and "account - Google Drive" with several, and Windows gives only its first 32
+/// characters: a long account leaves "name@example.com - Google..." (seen on a PC with two accounts), or less of the word. The
+/// volume says it is FAT32, where a real FAT32 name has 11 characters at most, so a longer one that was cut is the client's too.
+fn is_google_drive_volume(label: &str, fs: &str) -> bool {
+    let l = label.to_lowercase();
+    if l.contains("google drive") || l.contains("google ドライブ") {
+        return true;
+    }
+    fs.eq_ignore_ascii_case("FAT32") && (l.contains(" - google") || (label.chars().count() > 11 && l.contains(" - ") && l.ends_with("...")))
+}
+
+/// What a Google Drive volume is called among the cloud places: the account, when the volume names one (two accounts are two
+/// volumes), the whole "Google Drive" that a cut name lost, and the letter.
+fn google_drive_title(label: &str, letter: char) -> String {
+    match label.rfind(" - ").map(|i| label[..i].trim()).filter(|account| !account.is_empty()) {
+        Some(account) => format!("{account} - Google Drive ({letter}:)"),
+        None => format!("Google Drive ({letter}:)"),
+    }
+}
+
+#[cfg(test)]
+mod google_drive_tests {
+    use super::{google_drive_title, is_google_drive_volume};
+
+    #[test]
+    fn a_google_drive_volume_is_known_by_its_name_in_any_language() {
+        assert!(is_google_drive_volume("Google Drive", "FAT32"));
+        assert!(is_google_drive_volume("name@example.com - Google Drive", "FAT32"));
+        assert!(is_google_drive_volume("Google ドライブ", "FAT32"));
+        assert!(!is_google_drive_volume("HDD", "NTFS"));
+        assert!(!is_google_drive_volume("", "FAT32"));
+        assert!(!is_google_drive_volume("USB DISK", "FAT32"));
+    }
+
+    #[test]
+    fn a_name_windows_cut_at_32_characters_is_known_too() {
+        // the two forms seen: the word cut right after it, and after the space behind it
+        assert!(is_google_drive_volume("someone@example.co.jp - Google...", "FAT32"));
+        assert!(is_google_drive_volume("some.one@example.com - Google ...", "FAT32"));
+        // a longer account leaves less of the word
+        assert!(is_google_drive_volume("a.very.long.name@example.com - G...", "FAT32"));
+        // not on a disk of another file system, and not a short name that only ends so
+        assert!(!is_google_drive_volume("Backup - old...", "NTFS"));
+        assert!(!is_google_drive_volume("A - B...", "FAT32"));
+    }
+
+    #[test]
+    fn two_accounts_are_told_apart_by_account_and_letter() {
+        assert_eq!(google_drive_title("Google Drive", 'G'), "Google Drive (G:)");
+        assert_eq!(google_drive_title("someone@example.co.jp - Google...", 'G'), "someone@example.co.jp - Google Drive (G:)");
+        assert_eq!(google_drive_title("some.one@example.com - Google Drive", 'H'), "some.one@example.com - Google Drive (H:)");
+    }
+}
+
 pub fn drive_name(d: &Drive) -> String {
+    // the user's own name for it comes first (this fork: `sidebar_order`, the drive's menu in the sidebar)
+    if let Some(label) = crate::sidebar_order::label_of(d.letter) {
+        return crate::sidebar_order::labelled(&label, d.letter);
+    }
     if d.label.is_empty() {
         let kind = match d.kind {
             DriveKind::Removable => crate::t!("USB Sürücü"),
@@ -357,8 +444,18 @@ fn load_cloud_and_wsl() -> Vec<Pinned> {
             }
         }
     }
-    for letter in ['G', 'H'] {
-        add("Google Drive".into(), PathBuf::from(format!("{letter}:\\My Drive")), L::Cloud);
+    // Google Drive for desktop is a virtual disk that Windows calls a fixed one, and it registers no sync root. It is known by its
+    // volume's name, whatever its letter and whatever the language of the folders in it ("My Drive" is "マイドライブ" on a Japanese
+    // system, where the two fixed paths below found nothing). The drive's root is listed, so the shared drives are reached too.
+    let google: Vec<Drive> = rf_win::drives::visible_drives().into_iter().filter(is_google_drive).collect();
+    for d in &google {
+        add(google_drive_title(&d.label, d.letter), d.root.clone(), L::Cloud);
+    }
+    // (a volume named otherwise: the two letters and the English folder name, as before)
+    if google.is_empty() {
+        for letter in ['G', 'H'] {
+            add("Google Drive".into(), PathBuf::from(format!("{letter}:\\My Drive")), L::Cloud);
+        }
     }
     // every other sync root Windows knows (issue 141: Proton Drive, pCloud, Nextcloud, Box, MEGA ...), as Explorer lists them; one
     // that is already in the list above (OneDrive) stays as it is
@@ -414,6 +511,12 @@ pub struct Places {
 }
 
 impl Places {
+    /// The drives again in the order the user dragged them to (after a drop in the sidebar): the folder tree and Home follow.
+    pub fn reorder_drives(&mut self, cx: &mut Context<Self>) {
+        self.drives = in_saved_order(std::mem::take(&mut self.drives), cx);
+        cx.notify();
+    }
+
     pub fn new(cx: &mut Context<Self>) -> Self {
         let mut this =
             Self {
@@ -636,8 +739,21 @@ impl Places {
             let pin_paths: Vec<PathBuf> = pinned.iter().flat_map(|p| crate::nav_touch::label_paths(&p.path)).collect();
             let pin_names = cx.background_spawn(async move { rf_win::localized::warm(pin_paths) });
             let _ = this.update(cx, |p, cx| {
+                // A drive that is gone from the system (unplugged, ejected elsewhere) takes the panes on it Home, as our own eject does
+                // (issue 764: Explorer closes such tabs; going Home keeps the window's tabs as they were). A drive only hidden from the
+                // list is still there and is left alone.
+                let gone: Vec<char> = p
+                    .drives
+                    .iter()
+                    .map(|d| d.letter)
+                    .filter(|l| !drives.iter().any(|d| d.letter == *l) && !rf_win::drives::letter_present(*l))
+                    .collect();
+                for letter in gone {
+                    log::info!("places: {letter}: is gone; panes on it go Home");
+                    crate::workspace::release_drive(letter, cx);
+                }
                 p.pinned = pinned;
-                p.drives = drives;
+                p.drives = in_saved_order(drives, cx);
                 p.libraries = libraries;
                 p.network = network;
                 p.loaded = true;

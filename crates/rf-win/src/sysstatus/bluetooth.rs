@@ -9,7 +9,7 @@
 //!
 //! A machine without a Bluetooth radio (no adapter, or the driver is off) gives `available: false` and the tile is left out.
 
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
 use windows::Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothDevice, BluetoothLEDevice};
@@ -32,20 +32,25 @@ pub struct Device {
     pub battery: Option<u8>,
     /// It has sound here (a headset, a speaker): its sound can be connected and let go (`btaudio::set_connected`).
     pub audio: bool,
+    /// Its stereo side can be used now (what Windows calls "music"), and its microphone ("voice"): `btaudio::sound_links`.
+    pub music: bool,
+    pub voice: bool,
 }
 
-/// The devices with what is known of each by its address: the battery it reports, whether it has sound.
+/// The devices with what is known of each by its address: the battery it reports, whether it has sound, and of that sound whether
+/// its music and its voice can be used (`sound`: (address, music, voice)).
 ///
 /// ONE ROW FOR ONE DEVICE. A phone (and many a headset) is listed twice by Windows, once as a classic device and once as a low
 /// energy one, with two names and the same address (seen with "Alex's iPhone", not connected, and "4", connected,
 /// both with the phone's battery). Two entries of one address are one device: connected if either is, under the longer of the two
 /// names (the short one is what the low energy side happens to call itself), where the first of them stood.
-pub fn with_details(mut devices: Vec<Device>, addresses: &[(String, String)], batteries: &[(String, u8)], audio: &[String]) -> Vec<Device> {
+pub fn with_details(mut devices: Vec<Device>, addresses: &[(String, String)], batteries: &[(String, u8)], audio: &[String], sound: &[(String, bool, bool)]) -> Vec<Device> {
     for d in &mut devices {
         d.address = addresses.iter().find(|(name, _)| *name == d.name).map(|(_, a)| a.clone());
         if let Some(a) = &d.address {
             d.battery = batteries.iter().find(|(b, _)| b == a).map(|(_, level)| *level);
             d.audio = audio.contains(a);
+            (d.music, d.voice) = sound.iter().find(|(b, ..)| b == a).map_or((false, false), |&(_, music, voice)| (music, voice));
         }
     }
     let mut out: Vec<Device> = Vec::new();
@@ -53,6 +58,9 @@ pub fn with_details(mut devices: Vec<Device>, addresses: &[(String, String)], ba
         match out.iter_mut().find(|o| o.address.is_some() && o.address == d.address) {
             Some(first) => {
                 first.connected |= d.connected;
+                first.music |= d.music;
+                first.voice |= d.voice;
+                first.battery = first.battery.or(d.battery);
                 if d.name.chars().count() > first.name.chars().count() {
                     first.name = d.name;
                 }
@@ -105,6 +113,9 @@ enum Msg {
 
 const BURST: Duration = Duration::from_millis(200);
 
+/// How often the list is read again while it is followed (only while the control centre is open).
+const REFRESH: Duration = Duration::from_secs(3);
+
 /// Follows Bluetooth (see the module docs): `callback` is called from the thread of its own, at once with the first reading and at
 /// every change after it.
 pub fn subscribe(callback: impl Fn(&BluetoothSnapshot) + Send + Sync + 'static) -> Subscription {
@@ -116,12 +127,24 @@ pub fn subscribe(callback: impl Fn(&BluetoothSnapshot) + Send + Sync + 'static) 
         let mut last: Option<BluetoothSnapshot> = None;
         let mut tell = |s: BluetoothSnapshot| {
             if last.as_ref() != Some(&s) {
+                // (counts only: no name and no address goes into the log)
+                let count = |has: fn(&Device) -> bool| s.devices.iter().filter(|d| has(d)).count();
+                log::info!("bluetooth: {} connected, {} with music, {} with voice, {} with a battery", s.connected.len(), count(|d| d.music), count(|d| d.voice), count(|d| d.battery.is_some()));
                 callback(&s);
                 last = Some(s);
             }
         };
         tell(read());
-        while let Ok(msg) = rx.recv() {
+        loop {
+            let msg = match rx.recv_timeout(REFRESH) {
+                Ok(msg) => msg,
+                // (music or voice can come or go with no word from the connection watchers: look again; the same reading is not told)
+                Err(RecvTimeoutError::Timeout) => {
+                    tell(read());
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            };
             if matches!(msg, Msg::Quit) {
                 break;
             }
@@ -169,7 +192,9 @@ fn read() -> BluetoothSnapshot {
     let (connected, mut addresses) = found(selectors());
     let (paired, more) = found(paired_selectors());
     addresses.extend(more);
-    let devices = with_details(devices_of(paired, &connected), &addresses, &super::btaudio::battery_levels(), &super::btaudio::audio_addresses());
+    // (one walk over the sound endpoints, which opens nothing on their drivers: this is read again every few seconds)
+    let sounds = super::btaudio::sounds();
+    let devices = with_details(devices_of(paired, &connected), &addresses, &super::btaudio::battery_levels(), &super::btaudio::audio_of(&sounds), &super::btaudio::sound_links(&sounds));
     // (the names the tile tells are the rows' own: a device listed twice is told once, by the name its row has)
     let connected = devices.iter().filter(|d| d.connected).map(|d| d.name.clone()).collect();
     BluetoothSnapshot { available: true, power, connected, devices, version }
@@ -307,18 +332,37 @@ mod tests {
         let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let list = devices_of(names(&["Kulaklık", "Fare", "Klavye"]), &names(&["Fare"]));
         let addresses = vec![("Fare".to_string(), "F00DCAFE0001".to_string()), ("Kulaklık".to_string(), "94DB56ABCDEF".to_string())];
-        let out = with_details(list, &addresses, &[("F00DCAFE0001".to_string(), 49)], &["94DB56ABCDEF".to_string()]);
+        let out = with_details(list, &addresses, &[("F00DCAFE0001".to_string(), 49)], &["94DB56ABCDEF".to_string()], &[]);
         let shown: Vec<(&str, Option<u8>, bool, bool)> = out.iter().map(|d| (d.name.as_str(), d.battery, d.audio, d.address.is_some())).collect();
         assert_eq!(shown, [("Fare", Some(49), false, true), ("Klavye", None, false, false), ("Kulaklık", None, true, true)]);
         // a phone that Windows lists twice (classic and low energy, one address): one row, connected, under its longer name
         let twice = devices_of(names(&["Alex's iPhone", "Klavye"]), &names(&["4"]));
         let phone = vec![("4".to_string(), "AABBCCDDEEFF".to_string()), ("Alex's iPhone".to_string(), "AABBCCDDEEFF".to_string())];
-        let out = with_details(twice, &phone, &[("AABBCCDDEEFF".to_string(), 49)], &[]);
+        let out = with_details(twice, &phone, &[("AABBCCDDEEFF".to_string(), 49)], &[], &[]);
         let shown: Vec<(&str, bool, Option<u8>)> = out.iter().map(|d| (d.name.as_str(), d.connected, d.battery)).collect();
         assert_eq!(shown, [("Alex's iPhone", true, Some(49)), ("Klavye", false, None)]);
         // two devices without an address are two devices, whatever their names
-        let none = with_details(devices_of(names(&["a", "b"]), &[]), &[], &[], &[]);
+        let none = with_details(devices_of(names(&["a", "b"]), &[]), &[], &[], &[], &[]);
         assert_eq!(none.len(), 2);
+    }
+
+    #[test]
+    fn music_and_voice_go_to_the_row_of_the_address_and_survive_two_entries_becoming_one() {
+        let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let list = devices_of(names(&["Headset LE", "Mouse"]), &names(&["Headset"]));
+        let addresses = vec![("Headset".to_string(), "A".to_string()), ("Headset LE".to_string(), "A".to_string()), ("Mouse".to_string(), "B".to_string())];
+        let sound = [("A".to_string(), true, true), ("C".to_string(), true, false)];
+        let out = with_details(list, &addresses, &[("A".to_string(), 40)], &["A".to_string()], &sound);
+        let shown: Vec<(&str, bool, bool, Option<u8>)> = out.iter().map(|d| (d.name.as_str(), d.music, d.voice, d.battery)).collect();
+        assert_eq!(shown, [("Headset LE", true, true, Some(40)), ("Mouse", false, false, None)]);
+        // the flags and the battery of the second entry reach the one row, also when the first had none
+        let two = vec![
+            Device { name: "a".into(), connected: true, ..Default::default() },
+            Device { name: "bb".into(), ..Default::default() },
+        ];
+        let one_address = vec![("a".to_string(), "A".to_string()), ("bb".to_string(), "A".to_string())];
+        let out = with_details(two, &one_address, &[("A".to_string(), 7)], &[], &[("A".to_string(), false, true)]);
+        assert_eq!((out.len(), out[0].music, out[0].voice, out[0].battery), (1, false, true, Some(7)));
     }
 
     #[test]

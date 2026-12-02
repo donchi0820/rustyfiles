@@ -480,9 +480,12 @@ fn panel_limits(st: &TrayState, cx: &App) -> ts::OvfLimits {
 fn source_rect(src: Source, cx: &App) -> Option<Rect> {
     let st = cx.try_global::<TrayState>()?;
     let (glass, unit) = glass_and_unit(cx)?;
+    let edge = host::dock_edge(cx);
+    let axes = |r| rf_win::dock::layout::edge_axes(r, edge);
+    let glass = axes(glass);
     match src {
-        Source::Strip(j) => (j < st.lay.visible.len()).then(|| ts::cell_rect(glass, unit, j)),
-        Source::Chevron => st.lay.chevron.then(|| ts::chevron_rect(glass, unit, st.lay.visible.len())),
+        Source::Strip(j) => (j < st.lay.visible.len()).then(|| axes(ts::cell_rect(glass, unit, j))),
+        Source::Chevron => st.lay.chevron.then(|| axes(ts::chevron_rect(glass, unit, st.lay.visible.len()))),
         Source::Overflow(k) => {
             // the overflow panel is a window of its own: its cells are in the monitor's scale, not the dock's size
             let scale = host::home_work(cx)?.0;
@@ -527,11 +530,14 @@ pub fn report_rects(cx: &App) {
     let Some(st) = cx.try_global::<TrayState>() else { return };
     let Some(snap) = &st.snap else { return };
     let Some((glass, unit)) = glass_and_unit(cx) else { return };
+    let edge = host::dock_edge(cx);
+    let axes = |r| rf_win::dock::layout::edge_axes(r, edge);
+    let glass = axes(glass);
     let mut rects: Vec<(IconKey, Rect)> = Vec::with_capacity(snap.icons.len());
     for (j, &i) in st.lay.visible.iter().enumerate() {
-        rects.push((snap.icons[i].key, ts::cell_rect(glass, unit, j)));
+        rects.push((snap.icons[i].key, axes(ts::cell_rect(glass, unit, j))));
     }
-    let chevron = ts::chevron_rect(glass, unit, st.lay.visible.len());
+    let chevron = axes(ts::chevron_rect(glass, unit, st.lay.visible.len()));
     for (k, &i) in st.lay.overflow.iter().enumerate() {
         let r = if overflow_rect(cx).is_some() { source_rect(Source::Overflow(k), cx).unwrap_or(chevron) } else { chevron };
         rects.push((snap.icons[i].key, r));
@@ -599,7 +605,8 @@ pub fn strip_element(pal: Palette, cx: &App) -> Option<AnyElement> {
     let n = st.lay.visible.len();
     let dragging = st.drag.as_ref().map(|d| d.key);
     let target = st.drag.as_ref().map(|d| d.target);
-    let mut row = div().id("tray-strip").relative().flex_shrink_0().w(px(st.lay.block_width() * k)).h(px(ts::strip_h() * k));
+    let vertical = host::vertical(cx);
+    let mut row = div().id("tray-strip").relative().flex_shrink_0().when(!vertical, |d| d.w(px(st.lay.block_width() * k)).h(px(ts::strip_h() * k))).when(vertical, |d| d.h(px(st.lay.block_width() * k)).w(px(ts::strip_h() * k)));
     for (j, &i) in st.lay.visible.iter().enumerate() {
         let key = st.icons()[i].key;
         let hot = dragging.is_none() && st.hover == Some(Source::Strip(j));
@@ -608,10 +615,8 @@ pub fn strip_element(pal: Palette, cx: &App) -> Option<AnyElement> {
         let cell = div()
             .id(("tray-cell", j))
             .absolute()
-            .left(px(bx * k))
-            .top(px(by * k))
-            .w(px(bw * k))
-            .h(px(bh * k))
+            .when(!vertical, |d| d.left(px(bx * k)).top(px(by * k)).w(px(bw * k)).h(px(bh * k)))
+            .when(vertical, |d| d.top(px(bx * k)).left(px(by * k)).h(px(bw * k)).w(px(bh * k)))
             .flex()
             .items_center()
             .justify_center()
@@ -630,17 +635,15 @@ pub fn strip_element(pal: Palette, cx: &App) -> Option<AnyElement> {
         // (at the cell it goes before; after the last cell, at that cell's right edge)
         let [bx, by, bw, bh] = if drop_at < n { ts::cell_box(drop_at) } else { n.checked_sub(1).map(ts::cell_box).map_or([0.0, 0.0, 0.0, ts::CELL], |b| [b[0] + b[2], b[1], 0.0, b[3]]) };
         let _ = bw;
-        row = row.child(div().absolute().left(px(bx * k - 1.0)).top(px((by + 2.) * k)).w(px(2.)).h(px((bh - 4.) * k)).rounded_full().bg(ring));
+        row = row.child(div().absolute().when(!vertical, |d| d.left(px(bx * k - 1.0)).top(px((by + 2.) * k)).w(px(2.)).h(px((bh - 4.) * k))).when(vertical, |d| d.top(px(bx * k - 1.0)).left(px((by + 2.) * k)).h(px(2.)).w(px((bh - 4.) * k))).rounded_full().bg(ring));
     }
     let chevron_hot = (dragging.is_none() && st.hover == Some(Source::Chevron)) || target == Some(DropTarget::Chevron);
     let chevron_cursor = st.kb.as_ref().is_some_and(|k| k.cursor == n);
     let chevron = div()
         .id("tray-chevron")
         .absolute()
-        .left(px(ts::chevron_x(n) * k))
-        .top(px((ts::strip_h() - ts::CELL) / 2.0 * k))
-        .w(px(ts::CHEVRON_W * k))
-        .h(px(ts::CELL * k))
+        .when(!vertical, |d| d.left(px(ts::chevron_x(n) * k)).top(px((ts::strip_h() - ts::CELL) / 2.0 * k)).w(px(ts::CHEVRON_W * k)).h(px(ts::CELL * k)))
+        .when(vertical, |d| d.top(px(ts::chevron_x(n) * k)).left(px((ts::strip_h() - ts::CELL) / 2.0 * k)).h(px(ts::CHEVRON_W * k)).w(px(ts::CELL * k)))
         .flex()
         .items_center()
         .justify_center()
@@ -655,11 +658,11 @@ pub fn strip_element(pal: Palette, cx: &App) -> Option<AnyElement> {
     Some(
         div()
             .flex()
-            .flex_row()
+            .when(!vertical, |d| d.flex_row()).when(vertical, |d| d.flex_col())
             .items_center()
             .flex_shrink_0()
             .child(row)
-            .child(div().mx(px(ts::SEP_GAP * k)).w(px(ts::SEP_W * k)).h(px(super::plan::RIGHT_SEP_HEIGHT * k)).bg(pal.separator().hsla()))
+            .child(div().when(!vertical, |d| d.mx(px(ts::SEP_GAP * k)).w(px(ts::SEP_W * k)).h(px(super::plan::RIGHT_SEP_HEIGHT * k))).when(vertical, |d| d.my(px(ts::SEP_GAP * k)).h(px(ts::SEP_W * k)).w(px(super::plan::RIGHT_SEP_HEIGHT * k))).bg(pal.separator().hsla()))
             .into_any_element(),
     )
 }
@@ -918,6 +921,13 @@ fn sync_tip_block(cx: &mut App) {
 fn drop_target_at(cursor: (i32, i32), cx: &App) -> Option<DropTarget> {
     let st = cx.try_global::<TrayState>()?;
     let (glass, unit) = glass_and_unit(cx)?;
+    let edge = host::dock_edge(cx);
+    if edge == rf_win::dock::layout::DockEdge::Right {
+        if overflow_rect(cx).is_some_and(|r| r.contains(cursor.0, cursor.1)) {
+            return Some(ts::drop_target(&Geometry { glass: Rect::new(0, 0, 0, 0), scale: unit, visible: st.lay.visible.len(), chevron: false, overflow: overflow_rect(cx) }, cursor));
+        }
+        return Some(ts::drop_target(&Geometry { glass: rf_win::dock::layout::edge_axes(glass, edge), scale: unit, visible: st.lay.visible.len(), chevron: st.lay.chevron, overflow: None }, (cursor.1, cursor.0)));
+    }
     Some(ts::drop_target(&Geometry { glass, scale: unit, visible: st.lay.visible.len(), chevron: st.lay.chevron, overflow: overflow_rect(cx) }, cursor))
 }
 

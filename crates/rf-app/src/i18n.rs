@@ -372,6 +372,12 @@ pub fn tx(tr: &'static str, en: &'static str) -> &'static str {
     }
 }
 
+/// A text of this fork's own parts, which the language tables do not hold: Japanese when the interface is Japanese, English
+/// otherwise (so the tables stay as upstream writes them, and taking its changes over touches nothing here).
+pub fn fork(en: &'static str, ja: &'static str) -> &'static str {
+    if active().code().starts_with("ja") { ja } else { en }
+}
+
 /// Translates a dynamic string that may be a known Turkish text (error messages from the
 /// lower crates, group labels, built-in tag names...). `"Klasör bulunamadı: C:\x"` is handled by
 /// translating the part before the first `": "`. Unknown strings are returned unchanged.

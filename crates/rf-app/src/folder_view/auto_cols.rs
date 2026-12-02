@@ -150,7 +150,7 @@ impl FolderView {
         let rem = f32::from(window.rem_size());
         let dir = if self.is_search() { None } else { self.location().path().map(|p| p.to_path_buf()) };
         let store = &cx.global::<crate::tags::Tags>().0;
-        let tagged: Vec<&rf_core::tags::Tagged> = match (&dir, prefs.columns.tags) {
+        let tagged: Vec<&rf_core::tags::Tagged> = match (&dir, self.col_prefs(cx).tags) {
             (Some(d), true) => store.tagged_in(d).collect(),
             _ => Vec::new(),
         };

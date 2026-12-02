@@ -14048,7 +14048,7 @@
   "id": "a64c6129",
   "key": "Sağ tık menüsünde her zaman tüm komutlar",
   "tr": "Sağ tık menüsünde her zaman tüm komutlar",
-  "en": "Always every command in the right-click menu"
+  "en": "Always show every command in the right-click menu"
  },
  {
   "id": "9519dc7d",
@@ -14938,6 +14938,172 @@
   "id": "7bd35446",
   "key": "Adres çubuğuna @ad yazarak klasöre gidin. Eklemek için bir klasöre Shift basılıyken sağ tıklayıp \"Takma ad ver…\" seçin (ya da Ayarlar › Genel › Sağ tık menüsünde her zaman tüm komutlar).",
   "tr": "Adres çubuğuna @ad yazarak klasöre gidin. Eklemek için bir klasöre Shift basılıyken sağ tıklayıp \"Takma ad ver…\" seçin (ya da Ayarlar › Genel › Sağ tık menüsünde her zaman tüm komutlar).",
-  "en": "Type @name in the address bar to go to a folder. To add one, right-click a folder with Shift held and choose \"Add alias…\" (or turn on Settings › General › Always every command in the right-click menu)."
+  "en": "Type @name in the address bar to go to a folder. To add one, right-click a folder with Shift held and choose \"Add alias…\" (or turn on Settings › General › Always show every command in the right-click menu)."
+ },
+ {
+  "id": "22203b5e",
+  "key": "Kenar çubuğunda yazı boyutu",
+  "tr": "Kenar çubuğunda yazı boyutu",
+  "en": "Sidebar text size"
+ },
+ {
+  "id": "3a64fe4d",
+  "key": "Yalnızca kenar çubuğundaki yazıların boyutu; pencerenin geri kalanı değişmez",
+  "tr": "Yalnızca kenar çubuğundaki yazıların boyutu; pencerenin geri kalanı değişmez",
+  "en": "The size of the sidebar's text only; the rest of the window stays as it is"
+ },
+ {
+  "id": "845aa8fc",
+  "key": "Pencereyle aynı",
+  "tr": "Pencereyle aynı",
+  "en": "Same as the window"
+ },
+ {
+  "id": "4480b4fe",
+  "key": "Sıkışık kenar çubuğu",
+  "tr": "Sıkışık kenar çubuğu",
+  "en": "Compact sidebar"
+ },
+ {
+  "id": "74962df3",
+  "key": "Sekmeler",
+  "tr": "Sekmeler",
+  "en": "Tabs"
+ },
+ {
+  "id": "4a39f235",
+  "key": "Araç çubuğu",
+  "tr": "Araç çubuğu",
+  "en": "Toolbar"
+ },
+ {
+  "id": "4be1d184",
+  "key": "Dosya listesi",
+  "tr": "Dosya listesi",
+  "en": "File list"
+ },
+ {
+  "id": "c70d2cd3",
+  "key": "Kenar çubuğunun satırları incelir, kaydırmadan daha çok yer görünür",
+  "tr": "Kenar çubuğunun satırları incelir, kaydırmadan daha çok yer görünür",
+  "en": "Thinner sidebar rows: more places show without scrolling"
+ },
+ {
+  "id": "d2dad715",
+  "key": "Pencere büyükken sekmeler ekranın üst kenarına kadar",
+  "tr": "Pencere büyükken sekmeler ekranın üst kenarına kadar",
+  "en": "Tabs reach the top of the screen when the window is maximized"
+ },
+ {
+  "id": "ccc1f993",
+  "key": "İmleci ekranın en üstüne atıp sekmeye tıklayabilirsiniz. Kapalıyken sekmelerin üstündeki şerit pencereyi tutup çekmek için kalır.",
+  "tr": "İmleci ekranın en üstüne atıp sekmeye tıklayabilirsiniz. Kapalıyken sekmelerin üstündeki şerit pencereyi tutup çekmek için kalır.",
+  "en": "Throw the pointer to the very top of the screen and click a tab. Off, the strip above the tabs stays for grabbing the window."
+ },
+ {
+  "id": "8346535e",
+  "key": "Ada göre sırala, A'dan Z'ye",
+  "tr": "Ada göre sırala, A'dan Z'ye",
+  "en": "Sort by name, A to Z"
+ },
+ {
+  "id": "91f2d40a",
+  "key": "Ada göre sırala, Z'den A'ya",
+  "tr": "Ada göre sırala, Z'den A'ya",
+  "en": "Sort by name, Z to A"
+ },
+ {
+  "id": "2d11f303",
+  "key": "Değiştirme tarihine göre sırala, en yeni önce",
+  "tr": "Değiştirme tarihine göre sırala, en yeni önce",
+  "en": "Sort by date modified, newest first"
+ },
+ {
+  "id": "4f35e99c",
+  "key": "Değiştirme tarihine göre sırala, en eski önce",
+  "tr": "Değiştirme tarihine göre sırala, en eski önce",
+  "en": "Sort by date modified, oldest first"
+ },
+ {
+  "id": "acb447fe",
+  "key": "Oluşturma tarihine göre sırala, en yeni önce",
+  "tr": "Oluşturma tarihine göre sırala, en yeni önce",
+  "en": "Sort by date created, newest first"
+ },
+ {
+  "id": "0a30972d",
+  "key": "Oluşturma tarihine göre sırala, en eski önce",
+  "tr": "Oluşturma tarihine göre sırala, en eski önce",
+  "en": "Sort by date created, oldest first"
+ },
+ {
+  "id": "6ce78400",
+  "key": "Türe göre sırala, A'dan Z'ye",
+  "tr": "Türe göre sırala, A'dan Z'ye",
+  "en": "Sort by type, A to Z"
+ },
+ {
+  "id": "900b674c",
+  "key": "Türe göre sırala, Z'den A'ya",
+  "tr": "Türe göre sırala, Z'den A'ya",
+  "en": "Sort by type, Z to A"
+ },
+ {
+  "id": "0f20b5c8",
+  "key": "Boyuta göre sırala, en büyük önce",
+  "tr": "Boyuta göre sırala, en büyük önce",
+  "en": "Sort by size, largest first"
+ },
+ {
+  "id": "fbc0074e",
+  "key": "Boyuta göre sırala, en küçük önce",
+  "tr": "Boyuta göre sırala, en küçük önce",
+  "en": "Sort by size, smallest first"
+ },
+ {
+  "id": "bd057a64",
+  "key": "Bağlı · ses, müzik",
+  "tr": "Bağlı · ses, müzik",
+  "en": "Connected · voice, music",
+  "note": "Bluetooth headset status in the Control Centre: connected for calls (hands-free voice) and for media audio"
+ },
+ {
+  "id": "a9b57a82",
+  "key": "Bağlı · ses",
+  "tr": "Bağlı · ses",
+  "en": "Connected · voice",
+  "note": "Bluetooth headset status: connected for calls only (hands-free voice audio)"
+ },
+ {
+  "id": "4bfdd9d3",
+  "key": "Bağlı · müzik",
+  "tr": "Bağlı · müzik",
+  "en": "Connected · music",
+  "note": "Bluetooth headset status: connected for media audio only (music, video sound)"
+ },
+ {
+  "id": "9c595d54",
+  "key": "Otomatik bağlan",
+  "tr": "Otomatik bağlan",
+  "en": "Connect automatically",
+  "note": "a checkbox under the Wi-Fi password box: join this network by itself in future"
+ },
+ {
+  "id": "19e2c99d",
+  "key": "Dock sağ kenarda",
+  "tr": "Dock sağ kenarda",
+  "en": "Dock on the right edge"
+ },
+ {
+  "id": "a71428b1",
+  "key": "Dock'u ekranın sağ kenarına taşı. Kapalıyken alt kenarda kalır.",
+  "tr": "Dock'u ekranın sağ kenarına taşı. Kapalıyken alt kenarda kalır.",
+  "en": "Move the dock to the right edge. When off, it stays at the bottom."
+ },
+ {
+  "id": "af996016",
+  "key": "Bu klasörü filtrele",
+  "tr": "Bu klasörü filtrele",
+  "en": "Filter this folder"
  }
 ]

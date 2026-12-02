@@ -114,10 +114,10 @@ impl StartView {
         }
         let name = f.name.clone();
         let input = cx.new(|cx| InputState::new(window, cx).default_value(name));
-        let sub = cx.subscribe_in(&input, window, |this: &mut Self, _, ev: &InputEvent, _, cx| {
-            if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                this.commit_folder_name(cx);
-            }
+        let sub = cx.subscribe_in(&input, window, |this: &mut Self, _, ev: &InputEvent, _, cx| match ev {
+            InputEvent::PressEnter { .. } => this.commit_folder_name(cx),
+            InputEvent::Blur if !crate::fluent_menu::is_open(cx) => this.commit_folder_name(cx),
+            _ => {}
         });
         f.input = Some(input);
         f._sub = Some(sub);

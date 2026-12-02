@@ -158,6 +158,7 @@ fn open_now(req: MenuRequest, started: Instant, cx: &mut App) {
         return;
     };
     let dark = req.glass.borrow().dark();
+    let vertical = host::vertical(cx);
     let anchor_x = req.anchor_x.round() as i32;
     let serial = {
         let was_open = cx.try_global::<MenuHost>().is_some_and(|h| h.open);
@@ -173,7 +174,7 @@ fn open_now(req: MenuRequest, started: Instant, cx: &mut App) {
         p.opened_at = Some(Instant::now());
         p.been_front = false;
         p.mouse_was_down = geo::any_button_down();
-        p.basis = Some(Basis { scale, work, glass_top: glass.top });
+        p.basis = Some(Basis { scale, work, glass_top: if vertical { glass.left } else { glass.top } });
         p.anchor_x = anchor_x;
         p.serial
     };
@@ -186,7 +187,7 @@ fn open_now(req: MenuRequest, started: Instant, cx: &mut App) {
             (model::WIDTH, v.height())
         })
         .unwrap_or((model::WIDTH, 160.0));
-    let rect = place::above_icon(anchor_x, glass.top, size, scale, host::size_on(host::active(cx), cx), work);
+    let rect = if vertical { place::beside_icon(anchor_x, glass.left, size, scale, host::size_on(host::active(cx), cx), work) } else { place::above_icon(anchor_x, glass.top, size, scale, host::size_on(host::active(cx), cx), work) };
     host_g(cx).rect = rect;
     // show, bring to the front, then glass (in this order: the engine attaches to a window that is on the screen)
     cx.spawn(async move |cx| {
@@ -238,14 +239,14 @@ fn sections_arrived(serial: u64, sections: Vec<Section>, cx: &mut App) {
     let (basis, anchor_x) = (h.basis, h.anchor_x);
     let Some(basis) = basis else { return };
     // (the room above the dock: a long jump list is cut to what fits, so that the fixed rows at the bottom are never cut off)
-    let room = place::room_above(basis.glass_top, basis.scale, host::size_on(host::active(cx), cx), basis.work);
+    let room = if host::vertical(cx) { basis.work.height() as f32 / basis.scale } else { place::room_above(basis.glass_top, basis.scale, host::size_on(host::active(cx), cx), basis.work) };
     let Ok(height) = handle.update(cx, |v, _, cx| {
         v.set_sections(sections, room, cx);
         v.height()
     }) else {
         return;
     };
-    let rect = place::above_icon(anchor_x, basis.glass_top, (model::WIDTH, height), basis.scale, host::size_on(host::active(cx), cx), basis.work);
+    let rect = if host::vertical(cx) { place::beside_icon(anchor_x, basis.glass_top, (model::WIDTH, height), basis.scale, host::size_on(host::active(cx), cx), basis.work) } else { place::above_icon(anchor_x, basis.glass_top, (model::WIDTH, height), basis.scale, host::size_on(host::active(cx), cx), basis.work) };
     if cx.global::<MenuHost>().rect == rect {
         return;
     }
@@ -279,7 +280,7 @@ fn watch_once(serial: u64, cx: &mut App) -> bool {
         close(CloseCause::FullScreen, cx);
         return false;
     }
-    let now = popup_win::anchor_basis(cx).map(|(scale, work, glass)| Basis { scale, work, glass_top: glass.top });
+    let now = popup_win::anchor_basis(cx).map(|(scale, work, glass)| Basis { scale, work, glass_top: if host::vertical(cx) { glass.left } else { glass.top } });
     if then.is_some_and(|t| basis_changed(&t, now)) {
         close(CloseCause::LayoutChanged, cx);
         return false;

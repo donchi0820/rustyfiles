@@ -742,17 +742,26 @@ fn nothing_is_taken_until_the_dock_has_said_what_its_band_is() {
 }
 
 #[test]
-fn a_taskbar_on_the_left_is_hidden_but_the_edge_and_the_work_areas_are_left_alone() {
-    let mut c = Controller::new(HOST_PID, HOST_START).with_band(Some(BAND));
-    let mut w = FakeWorld::new(Rc::new(RefCell::new(vec![window(0x1001, PRIMARY, [0, 0, 48, 1440])])));
-    w.monitors = vec![MonitorGeom { id: "A".into(), rect: A, work: [48, 0, 2560, 1440 - BAND], primary: true }];
-    w.dock_band = Some(BAND);
-    w.dock_wants_band = Some(BAND);
-    on(&mut c, &mut w);
-    assert_eq!(c.status(), Status::Hidden(1));
-    assert_eq!((w.count("dock."), w.count("work:"), c.edge(), w.dock_edge), (0, 0, Edge::Free, None), "{:?}", w.calls);
-    assert_eq!(w.dock_band, Some(BAND), "the dock keeps its own registration");
-    assert!(w.state.original_work_areas().is_empty());
+fn a_side_taskbar_releases_its_strip_and_restores_it_after_quit() {
+    for (bar, strip) in [
+        ([0, 0, 48, 1440], [48, 0, 2560, 1440]),
+        ([2512, 0, 2560, 1440], [0, 0, 2512, 1440]),
+    ] {
+        let mut c = Controller::new(HOST_PID, HOST_START).with_band(Some(BAND));
+        let mut w = FakeWorld::new(Rc::new(RefCell::new(vec![window(0x1001, PRIMARY, bar)])));
+        let registered = crate::tbwork::monitor_less_band(strip, BAND);
+        w.monitors = vec![MonitorGeom { id: "A".into(), rect: A, work: registered, primary: true }];
+        w.dock_band = Some(BAND);
+        w.dock_wants_band = Some(BAND);
+        on(&mut c, &mut w);
+        assert_eq!(c.status(), Status::Hidden(1));
+        assert_eq!(c.edge(), Edge::Ours);
+        assert_eq!(work_a(&w), [0, 0, 2560, 1440 - BAND]);
+        assert_eq!(w.state.original_work_areas()[0].rect, strip);
+        c.set_wanted(&mut w, false);
+        assert_eq!(work_a(&w), registered);
+        assert!(w.state.original_work_areas().is_empty());
+    }
 }
 
 #[test]

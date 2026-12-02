@@ -308,6 +308,10 @@ pub fn maximized_on(monitor: isize) -> bool {
 /// (`thin::docked_under`: snapped to a half or a lower quarter). The same walk; a window that is not maximised costs one more style
 /// test, and its rectangle is read only when it is visible and not a child.
 pub fn stands_on_band(monitor: isize, glass: Option<Rect>) -> bool {
+    stands_on_edge(monitor, glass, super::layout::DockEdge::Bottom)
+}
+
+pub fn stands_on_edge(monitor: isize, glass: Option<Rect>, position: super::layout::DockEdge) -> bool {
     use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO};
     use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
     use windows::core::BOOL;
@@ -324,7 +328,7 @@ pub fn stands_on_band(monitor: isize, glass: Option<Rect>) -> bool {
     // the edge a docked window stands on: the monitor's work area as it is now
     let edge = glass.and_then(|glass| {
         let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        unsafe { GetMonitorInfoW(HMONITOR(monitor as *mut _), &mut mi) }.as_bool().then_some(Edge { work_bottom: mi.rcWork.bottom, glass })
+        unsafe { GetMonitorInfoW(HMONITOR(monitor as *mut _), &mut mi) }.as_bool().then_some(Edge { work_bottom: if position == super::layout::DockEdge::Right { mi.rcWork.right } else { mi.rcWork.bottom }, glass: super::layout::edge_axes(glass, position), position })
     });
     let mut walk = Walk { monitor, pid: std::process::id(), edge, found: false };
     unsafe {
@@ -338,6 +342,7 @@ pub fn stands_on_band(monitor: isize, glass: Option<Rect>) -> bool {
 struct Edge {
     work_bottom: i32,
     glass: Rect,
+    position: super::layout::DockEdge,
 }
 
 struct Walk {
@@ -360,15 +365,17 @@ fn is_docked(h: HWND, style: u32, edge: Option<Edge>) -> bool {
         return false;
     }
     let mut r = RECT::default();
-    if unsafe { GetWindowRect(h, &mut r) }.is_err() || r.bottom < edge.work_bottom - super::thin::DOCK_ABOVE {
+    if unsafe { GetWindowRect(h, &mut r) }.is_err() {
         return false;
     }
+    let rect = super::layout::edge_axes(Rect::new(r.left, r.top, r.right, r.bottom), edge.position);
+    if rect.bottom < edge.work_bottom - super::thin::DOCK_ABOVE { return false; }
     // (the invisible frame under the edge is as thick as the window's own scale makes it)
     let scale = match unsafe { GetDpiForWindow(h) } {
         0 => 1.0,
         dpi => dpi as f32 / 96.0,
     };
-    super::thin::docked_under(Rect::new(r.left, r.top, r.right, r.bottom), edge.work_bottom, edge.glass, super::thin::dock_below_px(scale))
+    super::thin::docked_under(rect, edge.work_bottom, edge.glass, super::thin::dock_below_px(scale))
 }
 
 /// Where the pointer is (device px) and whether a mouse button is held. Two system calls, no allocation: the thin dock asks every 60 ms
