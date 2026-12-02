@@ -71,37 +71,62 @@ mod pin_label_tests {
 
 /// Whether the drive is a Google Drive for desktop volume: it is listed with the cloud places, not with the drives.
 pub fn is_google_drive(d: &Drive) -> bool {
-    d.kind != DriveKind::Network && is_google_drive_label(&d.label)
+    d.kind != DriveKind::Network && is_google_drive_volume(&d.label, &d.fs)
 }
 
-/// A volume name of Google Drive for desktop: "Google Drive", with the account before it when there are several, or the
-/// name a translated client gives it ("Google ドライブ").
-fn is_google_drive_label(label: &str) -> bool {
+/// A volume of Google Drive for desktop, by its name and file system.
+///
+/// The name is "Google Drive" with one account and "account - Google Drive" with several, and Windows gives only its first 32
+/// characters: a long account leaves "name@example.com - Google..." (seen on a PC with two accounts), or less of the word. The
+/// volume says it is FAT32, where a real FAT32 name has 11 characters at most, so a longer one that was cut is the client's too.
+fn is_google_drive_volume(label: &str, fs: &str) -> bool {
     let l = label.to_lowercase();
-    l.contains("google drive") || l.contains("google ドライブ")
+    if l.contains("google drive") || l.contains("google ドライブ") {
+        return true;
+    }
+    fs.eq_ignore_ascii_case("FAT32") && (l.contains(" - google") || (label.chars().count() > 11 && l.contains(" - ") && l.ends_with("...")))
 }
 
-/// What a Google Drive volume is called among the cloud places: its volume's name and its letter, which tells two accounts apart.
+/// What a Google Drive volume is called among the cloud places: the account, when the volume names one (two accounts are two
+/// volumes), the whole "Google Drive" that a cut name lost, and the letter.
 fn google_drive_title(label: &str, letter: char) -> String {
-    format!("{} ({letter}:)", label.trim())
+    match label.rfind(" - ").map(|i| label[..i].trim()).filter(|account| !account.is_empty()) {
+        Some(account) => format!("{account} - Google Drive ({letter}:)"),
+        None => format!("Google Drive ({letter}:)"),
+    }
 }
 
 #[cfg(test)]
 mod google_drive_tests {
+    use super::{google_drive_title, is_google_drive_volume};
+
     #[test]
     fn a_google_drive_volume_is_known_by_its_name_in_any_language() {
-        assert!(super::is_google_drive_label("Google Drive"));
-        assert!(super::is_google_drive_label("name@example.com - Google Drive"));
-        assert!(super::is_google_drive_label("Google ドライブ"));
-        assert!(!super::is_google_drive_label("HDD"));
-        assert!(!super::is_google_drive_label(""));
-        assert!(!super::is_google_drive_label("Google"));
+        assert!(is_google_drive_volume("Google Drive", "FAT32"));
+        assert!(is_google_drive_volume("name@example.com - Google Drive", "FAT32"));
+        assert!(is_google_drive_volume("Google ドライブ", "FAT32"));
+        assert!(!is_google_drive_volume("HDD", "NTFS"));
+        assert!(!is_google_drive_volume("", "FAT32"));
+        assert!(!is_google_drive_volume("USB DISK", "FAT32"));
     }
 
     #[test]
-    fn two_accounts_are_told_apart_by_their_letters() {
-        assert_eq!(super::google_drive_title("Google Drive", 'G'), "Google Drive (G:)");
-        assert_eq!(super::google_drive_title("Google Drive", 'H'), "Google Drive (H:)");
+    fn a_name_windows_cut_at_32_characters_is_known_too() {
+        // the two forms seen: the word cut right after it, and after the space behind it
+        assert!(is_google_drive_volume("someone@example.co.jp - Google...", "FAT32"));
+        assert!(is_google_drive_volume("some.one@example.com - Google ...", "FAT32"));
+        // a longer account leaves less of the word
+        assert!(is_google_drive_volume("a.very.long.name@example.com - G...", "FAT32"));
+        // not on a disk of another file system, and not a short name that only ends so
+        assert!(!is_google_drive_volume("Backup - old...", "NTFS"));
+        assert!(!is_google_drive_volume("A - B...", "FAT32"));
+    }
+
+    #[test]
+    fn two_accounts_are_told_apart_by_account_and_letter() {
+        assert_eq!(google_drive_title("Google Drive", 'G'), "Google Drive (G:)");
+        assert_eq!(google_drive_title("someone@example.co.jp - Google...", 'G'), "someone@example.co.jp - Google Drive (G:)");
+        assert_eq!(google_drive_title("some.one@example.com - Google Drive", 'H'), "some.one@example.com - Google Drive (H:)");
     }
 }
 
