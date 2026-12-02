@@ -141,9 +141,10 @@ impl FakeWorld {
     /// Explorer computes the primary monitor's work area from its toolbars: the taskbar's strip if it is shown OR hidden (a hidden
     /// taskbar keeps its strip), less the dock's band when one is registered.
     pub fn explorer_recomputes(&mut self, band: Option<i32>) {
-        let bar_top = self.desktop.borrow().iter().find(|w| w.class == PRIMARY).map(|w| w.rect[1]);
-        if let (Some(top), Some(m)) = (bar_top, self.monitors.iter_mut().find(|m| m.primary)) {
-            m.work = [m.rect[0], m.rect[1], m.rect[2], top - band.unwrap_or(0)];
+        let bar = self.desktop.borrow().iter().find(|w| w.class == PRIMARY).map(|w| w.rect);
+        if let (Some(bar), Some(m)) = (bar, self.monitors.iter_mut().find(|m| m.primary)) {
+            let strip = crate::tbwork::without_strip(m.rect, bar);
+            m.work = band.map_or(strip, |t| crate::tbwork::monitor_less_band(strip, t));
         }
     }
 

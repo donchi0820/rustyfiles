@@ -140,6 +140,15 @@ fn run_shell(args: &cli::Args, dir: &std::path::Path, log: &mut dyn FnMut(&str))
     };
     let host_args = if test { Vec::new() } else { vec!["--shell".to_string(), "--mode".to_string(), "shell".to_string()] };
     let cfg = RunConfig { launch: HostLaunch { exe, args: host_args, ready_event: format!("Local\\rustyfiles-shell-ready-{}", std::process::id()) }, panic: args.panic };
+    // Windows' host for Store apps, which Explorer would start: before the host, or Settings and the Store stay on their splash
+    // screens (issue 771). Not for a test run or the panic drill.
+    if !test && !args.panic {
+        match rf_shellguard::win::procs::start_shell_app_runtime() {
+            Ok(true) => log("action: start ShellAppRuntime (the Store apps' host Explorer would start)"),
+            Ok(false) => {}
+            Err(e) => log(&format!("ShellAppRuntime was not started: {e}")),
+        }
+    }
 
     let mut sys = Sys {
         clock: &SystemClock,

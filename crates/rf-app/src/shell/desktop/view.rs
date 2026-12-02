@@ -877,6 +877,7 @@ impl DesktopView {
                 .border_1()
                 .border_color(p.accent)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                 .child(crate::text_menu::input(inp).appearance(false).small().px_1().text_xs().text_center())
                 .into_any_element(),
             (None, Some(l)) => {

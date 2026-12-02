@@ -43,10 +43,14 @@ const HEAD_H: f32 = 24.0;
 const TIME_H: f32 = 52.0;
 const LINK_H: f32 = 40.0;
 const GAP: f32 = 8.0;
+/// A line of one of Windows' additional clocks, under the time.
+const OTHER_H: f32 = 22.0;
 
-/// The panel's height, logical px: the same whatever the month, as the grid always has six rows.
+/// The panel's height, logical px: the same whatever the month, as the grid always has six rows; a line more for each of Windows'
+/// additional clocks that is on (issue 767).
 pub fn height() -> f32 {
-    2.0 * PAD + DATE_H + NAV_H + HEAD_H + 6.0 * CELL_H + TIME_H + LINK_H + 4.0 * GAP
+    let others = clock::other_clocks().len() as f32;
+    2.0 * PAD + DATE_H + NAV_H + HEAD_H + 6.0 * CELL_H + TIME_H + LINK_H + 4.0 * GAP + others * OTHER_H
 }
 
 pub fn size() -> (f32, f32) {
@@ -253,6 +257,34 @@ impl CalView {
         clock::format_pattern(&self.pattern, &clock::local_time(), &self.am, &self.pm)
     }
 
+    /// Windows' additional clocks, a line each: the clock's name, and its time without the seconds (and the day, when it is another
+    /// day there).
+    fn render_others(&self, look: &Look) -> Vec<AnyElement> {
+        let today = clock::local_time();
+        let short = self.pattern.replace(":ss", "").replace(".ss", "");
+        clock::other_clocks()
+            .into_iter()
+            .filter_map(|c| {
+                let t = c.now()?;
+                let mut when = clock::format_pattern(&short, &t, &self.am, &self.pm);
+                if (t.year, t.month, t.day) != (today.year, today.month, today.day) {
+                    when = format!("{when}  {:02}.{:02}", t.day, t.month);
+                }
+                Some(
+                    h_flex()
+                        .h(px(OTHER_H))
+                        .flex_shrink_0()
+                        .justify_between()
+                        .items_center()
+                        .px_2()
+                        .child(div().text_color(look.pal.text_secondary().hsla()).truncate().child(c.name))
+                        .child(div().child(when))
+                        .into_any_element(),
+                )
+            })
+            .collect()
+    }
+
     // ------------------------------------------------------------------ drawing the parts
 
     fn render_nav(&self, look: &Look, lang: Lang, cx: &mut Context<Self>) -> AnyElement {
@@ -429,6 +461,7 @@ impl Render for CalView {
                     .text_color(look.pal.text().hsla())
                     .child(self.time_text()),
             )
+            .children(self.render_others(&look))
             .child(self.render_link(&look, cx));
         div()
             .id("calendar-panel")

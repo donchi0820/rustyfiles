@@ -13,12 +13,10 @@
 //! This is the same rule the work-area keeper for a session with NO Explorer uses (`rf_win::shellhost::workarea::target` calls
 //! [`monitor_less_band`]); the two owners stay separate, only the arithmetic is shared.
 //!
-//! WHAT IS TOUCHED, and what is not. Only the monitor of a taskbar that we hid, only a taskbar on the BOTTOM edge (Windows 11 has no
-//! other; a bar at the top or a side, older Windows or a tweak, is left alone), and only where the geometry is unambiguous: the work
-//! area is the monitor less that taskbar's strip (what a hidden taskbar still reserves), or the whole monitor (Explorer did not
-//! reserve it), or - on the primary monitor, while the dock's own band is still registered with Explorer - the monitor less the strip
-//! less a band at the bottom. Anything else means another toolbar reserves room there (a third-party bar, a sidebar): that monitor is
-//! left alone ([`Verdict::Foreign`]) and the strip stays, as before this increment.
+//! Only monitors with a taskbar we hid are touched, and only when its strip can be identified on one of the four edges.
+//! The work area must be the monitor less that strip, the whole monitor, or the strip plus the primary dock's own bottom band.
+//! For a non-bottom taskbar the band's thickness must agree with the dock's request; otherwise the extra reservation is ambiguous.
+//! Other toolbar reservations are left alone ([`Verdict::Foreign`]).
 //!
 //! The pure parts here are the target ([`target_for`]), the judgement of what is there ([`plan_edge`]), the rectangles to write down
 //! before the first change ([`EdgePlan::originals`]) and what to put back on the way out ([`work_restore`]: the written-down
@@ -28,11 +26,27 @@
 use crate::statefile::WorkAreaRec;
 use crate::tbmodel::{MonitorGeom, WorkChange};
 
-/// The monitor less a band of `thickness` px at its bottom edge. At least one pixel of band and at least one pixel left, so the
-/// result is never empty or inverted.
-pub fn monitor_less_band(monitor: [i32; 4], thickness: i32) -> [i32; 4] {
+/// The edge occupied by the dock, independently of the hidden Explorer taskbar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DockEdge {
+    #[default]
+    Bottom,
+    Right,
+}
+
+/// A monitor minus the dock's reservation. Leave at least one pixel of usable space.
+pub fn monitor_less_band_on(monitor: [i32; 4], thickness: i32, edge: DockEdge) -> [i32; 4] {
     let [left, top, right, bottom] = monitor;
-    [left, top, right, (bottom - thickness.max(1)).max(top + 1)]
+    let thickness = thickness.max(1);
+    match edge {
+        DockEdge::Bottom => [left, top, right, (bottom - thickness).max(top + 1)],
+        DockEdge::Right => [left, top, (right - thickness).max(left + 1), bottom],
+    }
+}
+
+/// The monitor less a band at its bottom edge.
+pub fn monitor_less_band(monitor: [i32; 4], thickness: i32) -> [i32; 4] {
+    monitor_less_band_on(monitor, thickness, DockEdge::Bottom)
 }
 
 /// Which edge of its monitor a taskbar sits on.
@@ -96,12 +110,19 @@ pub fn side_of(monitor: [i32; 4], bar: [i32; 4]) -> Option<Side> {
     }
 }
 
-/// The monitor less the strip of a bar on its bottom edge: what the work area is with only that taskbar reserving room.
+/// The work area with only an identified edge taskbar reserving room.
 pub fn without_strip(monitor: [i32; 4], bar: [i32; 4]) -> [i32; 4] {
     if parked_bottom(monitor, bar) {
         return monitor;
     }
-    [monitor[0], monitor[1], monitor[2], bar[1]]
+    let [l, t, r, b] = monitor;
+    match side_of(monitor, bar) {
+        Some(Side::Left) => [bar[2], t, r, b],
+        Some(Side::Top) => [l, bar[3], r, b],
+        Some(Side::Right) => [l, t, bar[0], b],
+        Some(Side::Bottom) => [l, t, r, bar[1]],
+        None => monitor,
+    }
 }
 
 /// The work area WE want on a monitor: the primary one keeps a band at the bottom when the dock reserves one (`band`: its thickness
@@ -116,7 +137,12 @@ pub fn target_for(monitor: [i32; 4], primary: bool, band: Option<i32>) -> [i32; 
 /// [`target_for`] for a host with a dock on the other monitors too: a monitor that is not the primary one keeps the band of the dock on
 /// it (`other`, in device px) when it has one, and is given whole when it has none.
 pub fn target_for_monitor(monitor: [i32; 4], primary: bool, band: Option<i32>, other: Option<i32>) -> [i32; 4] {
-    if primary { target_for(monitor, true, band) } else { other.map_or(monitor, |t| monitor_less_band(monitor, t)) }
+    target_for_monitor_on(monitor, primary, band, other, DockEdge::Bottom)
+}
+
+pub fn target_for_monitor_on(monitor: [i32; 4], primary: bool, band: Option<i32>, other: Option<i32>, edge: DockEdge) -> [i32; 4] {
+    let thickness = if primary { band } else { other };
+    thickness.map_or(monitor, |t| monitor_less_band_on(monitor, t, edge))
 }
 
 /// A work area that is `strip_only` with a band cut from its bottom edge: the other three edges agree and the bottom is above the
@@ -192,13 +218,18 @@ impl EdgePlan {
     /// The bottom strip of the primary monitor that is the dock's own band (an empty strip at the very bottom when `dock_reserve` is
     /// off): what the dock's placement is told, `[left, bottom - thickness, right, bottom]`.
     pub fn dock_edge(&self, band: Option<i32>) -> Option<[i32; 4]> {
+        self.dock_edge_on(band, DockEdge::Bottom)
+    }
+
+    /// The physical strip at the selected dock edge (empty if reservation is off).
+    pub fn dock_edge_on(&self, band: Option<i32>, edge: DockEdge) -> Option<[i32; 4]> {
         let m = self.primary()?;
-        let [l, _, r, b] = m.rect;
-        let top = match band {
-            Some(t) => monitor_less_band(m.rect, t)[3],
-            None => b,
-        };
-        Some([l, top, r, b])
+        let [l, t, r, b] = m.rect;
+        let target = band.map_or(m.rect, |thickness| monitor_less_band_on(m.rect, thickness, edge));
+        Some(match edge {
+            DockEdge::Bottom => [l, target[3], r, b],
+            DockEdge::Right => [target[2], t, r, b],
+        })
     }
 }
 
@@ -220,24 +251,33 @@ pub fn plan_edge_held(monitors: &[MonitorGeom], bars: &[[i32; 4]], band: Option<
 /// one (monitor id, thickness in device px). A monitor with a band there is given the monitor less that band, a monitor without one the
 /// whole monitor, as before. The primary monitor is judged exactly as it was.
 pub fn plan_edge_bands(monitors: &[MonitorGeom], bars: &[[i32; 4]], band: Option<i32>, held: &[[i32; 4]], other_bands: &[(String, i32)]) -> EdgePlan {
+    plan_edge_bands_on(monitors, bars, band, held, other_bands, DockEdge::Bottom)
+}
+
+/// Resolve the taskbar's old strip and the dock's new reservation independently.
+pub fn plan_edge_bands_on(monitors: &[MonitorGeom], bars: &[[i32; 4]], band: Option<i32>, held: &[[i32; 4]], other_bands: &[(String, i32)], dock_edge: DockEdge) -> EdgePlan {
     let mut out = Vec::with_capacity(monitors.len());
     for (i, m) in monitors.iter().enumerate() {
         let bar = bars.iter().find(|b| owner_of(monitors, b) == Some(i));
         let other = other_bands.iter().find(|(id, _)| *id == m.id).map(|(_, t)| *t);
-        let target = target_for_monitor(m.rect, m.primary, band, other);
+        let target = target_for_monitor_on(m.rect, m.primary, band, other, dock_edge);
         let mut plan = MonitorPlan { id: m.id.clone(), primary: m.primary, rect: m.rect, work_now: m.work, target, user_work: m.rect, band_held: false, verdict: Verdict::NotOurs };
         if let Some(bar) = bar {
             plan.verdict = Verdict::Foreign;
-            // Only a taskbar on the bottom edge is ours to take the strip of: the dock sits at the bottom, and a bar elsewhere is left
-            // as it is (the dock keeps its own registration and the strip stays).
-            if side_of(m.rect, *bar) == Some(Side::Bottom) {
+            if let Some(side) = side_of(m.rect, *bar) {
                 let strip_only = without_strip(m.rect, *bar);
                 // The user's own work area is what the taskbar's strip leaves. With the whole monitor read (an auto-hiding taskbar that
                 // happens to be up reserves nothing) the monitor is what the user has and is what is written down: the strip is not
                 // guessed into it.
                 plan.user_work = if same(m.work, m.rect) { m.rect } else { strip_only };
                 // (a work area that already is the target is ours, whatever it looks like)
-                plan.band_held = m.primary && !same(m.work, target) && band_cut(m.work, strip_only);
+                let own_band = if side == Side::Bottom && dock_edge == DockEdge::Bottom {
+                    band_cut(m.work, strip_only)
+                } else {
+                    // A reservation on a different edge must match the known dock band exactly.
+                    band.is_some_and(|t| same(m.work, monitor_less_band_on(strip_only, t, dock_edge)))
+                };
+                plan.band_held = m.primary && !same(m.work, target) && own_band;
                 if same(m.work, target) {
                     plan.verdict = Verdict::AsWanted;
                 } else if same(m.work, strip_only) || same(m.work, m.rect) || plan.band_held || held.iter().any(|h| same(m.work, *h)) {
@@ -289,7 +329,7 @@ pub fn work_restore(originals: &[WorkAreaRec], monitors: &[MonitorGeom], bars: &
             out.dropped += 1;
             continue;
         };
-        let fresh = bars.iter().find(|b| owner_of(monitors, b) == Some(i) && side_of(m.rect, **b) == Some(Side::Bottom)).map(|b| without_strip(m.rect, *b));
+        let fresh = bars.iter().find(|b| owner_of(monitors, b) == Some(i) && side_of(m.rect, **b).is_some()).map(|b| without_strip(m.rect, *b));
         match fresh {
             Some(f) if same(o.rect, f) || same(o.rect, m.rect) => out.put.push(o.rect),
             Some(f) => {
@@ -340,6 +380,36 @@ mod tests {
         assert_eq!(monitor_less_band(A, 0), [0, 0, 2560, 1439], "a band is at least one pixel");
         assert_eq!(monitor_less_band([0, 0, 100, 50], 500), [0, 0, 100, 1], "never an empty or inverted work area");
         assert_eq!(monitor_less_band([-1440, -200, 0, 2359], 78), [-1440, -200, 0, 2281], "a negative origin works the same");
+    }
+
+    #[test]
+    fn right_dock_band_is_independent_of_the_native_taskbar_edge() {
+        let rect = [-1920, 100, 0, 1180];
+        let right = [-72, 100, 0, 1180];
+        let expected = [-1920, 100, -72, 1180];
+        assert_eq!(monitor_less_band_on(rect, 72, DockEdge::Right), expected);
+        assert_eq!(monitor_less_band_on(rect, 5000, DockEdge::Right), [-1920, 100, -1919, 1180]);
+        for bar in [
+            [-1920, 1132, 0, 1180],
+            [-1920, 100, -1872, 1180],
+            [-48, 100, 0, 1180],
+            [-1920, 100, 0, 148],
+        ] {
+            let strip = without_strip(rect, bar);
+            let registered = monitor_less_band_on(strip, 72, DockEdge::Right);
+            let p = plan_edge_bands_on(
+                &[mon("A", rect, registered, true)],
+                &[bar],
+                Some(72),
+                &[],
+                &[],
+                DockEdge::Right,
+            );
+            assert_eq!(p.changes()[0].to, expected);
+            assert_eq!(p.originals()[0].from, strip);
+            assert_eq!(p.dock_edge_on(Some(72), DockEdge::Right), Some(right));
+            assert_eq!(p.dock_edge_on(None, DockEdge::Right), Some([0, 100, 0, 1180]));
+        }
     }
 
     #[test]
@@ -500,25 +570,50 @@ mod tests {
     }
 
     #[test]
-    fn a_taskbar_at_the_top_or_a_side_is_left_alone() {
-        // portrait monitor to the left of the primary, taskbar on top: the dock sits at the bottom, there is nothing to take
-        let m = mon("B", [-1440, -200, 0, 2359], [-1440, -152, 0, 2359], false);
-        let p = plan_edge(&[m], &[[-1440, -200, 0, -152]], None);
-        assert_eq!(verdicts(&p), vec![Verdict::Foreign]);
-        assert!(p.changes().is_empty() && p.originals().is_empty() && !p.any_ours());
-        // taskbar on the left of the primary monitor
-        let m = mon("C", [0, 0, 1920, 1080], [48, 0, 1920, 1080], true);
-        let p = plan_edge(&[m], &[[0, 0, 48, 1080]], Some(78));
-        assert_eq!(verdicts(&p), vec![Verdict::Foreign]);
-        assert!(!p.primary_ours() && p.changes().is_empty(), "the dock keeps its own registration");
-        // taskbar on the right
-        let m = mon("D", [0, 0, 1920, 1080], [0, 0, 1872, 1080], true);
-        assert_eq!(verdicts(&plan_edge(&[m], &[[1872, 0, 1920, 1080]], None)), vec![Verdict::Foreign]);
-        // taskbar on top of the primary monitor with the dock's band registered at the bottom
-        let m = mon("E", [0, 0, 1920, 1080], [0, 48, 1920, 1002], true);
-        let p = plan_edge(&[m], &[[0, 0, 1920, 48]], Some(78));
-        assert_eq!(verdicts(&p), vec![Verdict::Foreign]);
-        assert!(!p.primary_ours());
+    fn a_taskbar_on_any_edge_releases_its_strip_and_restores_it_on_exit() {
+        let rect = [0, 0, 1920, 1080];
+        for (bar, strip) in [
+            ([0, 0, 48, 1080], [48, 0, 1920, 1080]),
+            ([1872, 0, 1920, 1080], [0, 0, 1872, 1080]),
+            ([0, 0, 1920, 48], [0, 48, 1920, 1080]),
+            ([0, 1032, 1920, 1080], [0, 0, 1920, 1032]),
+        ] {
+            let registered = monitor_less_band(strip, 78);
+            let m = mon("A", rect, registered, true);
+            let p = plan_edge(&[m], &[bar], Some(78));
+            assert_eq!(verdicts(&p), vec![Verdict::Set], "{bar:?}");
+            assert!(p.monitors[0].band_held && p.primary_ours());
+            assert_eq!(p.originals()[0].from, strip);
+            assert_eq!(p.changes()[0].to, [0, 0, 1920, 1002]);
+            let p = plan_edge(&[mon("A", rect, strip, true)], &[bar], None);
+            assert!(!p.monitors[0].band_held);
+            assert_eq!(p.changes()[0].to, rect);
+            let restored = work_restore(&[rec("A", strip)], &[mon("A", rect, rect, true)], &[bar]);
+            assert_eq!(restored.put, vec![strip]);
+        }
+    }
+
+    #[test]
+    fn a_side_taskbar_does_not_erase_an_unrelated_reservation() {
+        let rect = [0, 0, 1920, 1080];
+        let bar = [1872, 0, 1920, 1080];
+        for work in [[0, 30, 1872, 1080], [0, 0, 1872, 900], [20, 0, 1872, 1002]] {
+            let p = plan_edge(&[mon("A", rect, work, true)], &[bar], Some(78));
+            assert_eq!(verdicts(&p), vec![Verdict::Foreign]);
+            assert!(p.changes().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_moved_side_taskbar_is_restored_using_its_current_edge() {
+        let rect = [0, 0, 1920, 1080];
+        let restored = work_restore(
+            &[rec("A", [0, 0, 1872, 1080])],
+            &[mon("A", rect, rect, true)],
+            &[[0, 0, 48, 1080]],
+        );
+        assert_eq!(restored.put, vec![[48, 0, 1920, 1080]]);
+        assert_eq!(restored.refreshed, 1);
     }
 
     #[test]

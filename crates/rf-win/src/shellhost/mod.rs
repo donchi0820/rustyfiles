@@ -15,6 +15,7 @@ pub mod appcmd;
 pub mod minimized;
 pub mod mode;
 pub mod probe;
+pub mod ready;
 pub mod shellhook;
 pub mod watch;
 pub mod workarea;

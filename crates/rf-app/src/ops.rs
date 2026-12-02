@@ -977,7 +977,7 @@ impl FolderView {
             }
             return;
         }
-        if self.renaming.is_some() {
+        if self.renaming.is_some() && !crate::fluent_menu::is_open(cx) {
             self.commit_rename(window, cx);
         }
     }

@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::band::{AppBarCalls, Applied, Band, MAX_REGISTER_TRIES, TrayId, announcement_is_restart};
-use super::layout::{Rect, placement_area};
+use super::layout::{DockEdge, Rect, placement_area_on_edge};
 use crate::shellhost::ShellMode;
 use crate::shellhost::watch::{Cause, ModeWatch, Seen, SystemLook};
 
@@ -109,6 +109,7 @@ pub enum SystemEvent {
 struct Shared {
     /// The thickness the app wants reserved (`None`: no band), device px.
     want: Option<i32>,
+    edge: DockEdge,
     /// The band the system granted.
     band: Option<Rect>,
 }
@@ -302,7 +303,16 @@ impl DockSystem {
     /// primary monitor: maximised windows then stop above the band. Registers the toolbar the first time and moves it afterwards.
     /// Asynchronous: a [`SystemEvent::LayoutChanged`] follows when the work area has changed.
     pub fn reserve(&self, thickness_px: i32) {
-        self.shared.lock().unwrap_or_else(|p| p.into_inner()).want = Some(thickness_px.max(1));
+        self.reserve_on(Some(thickness_px), DockEdge::Bottom);
+    }
+
+    /// Keep the selected edge free, or release the band when the thickness is absent.
+    pub fn reserve_on(&self, thickness_px: Option<i32>, edge: DockEdge) {
+        {
+            let mut shared = self.shared.lock().unwrap_or_else(|p| p.into_inner());
+            shared.want = thickness_px.map(|t| t.max(1));
+            shared.edge = edge;
+        }
         self.post_reserve();
     }
 
@@ -329,7 +339,11 @@ impl DockSystem {
     /// [`placement_area`]). `None` without a monitor.
     pub fn placement_area(&self) -> Option<(MonitorInfo, Rect)> {
         let m = primary_monitor()?;
-        Some((m, placement_area(m.work, edge_band().or(self.band()).or(own_band()), m.rect)))
+        let shared = self.shared.lock().unwrap_or_else(|p| p.into_inner());
+        let band = edge_band().or(shared.band).or(own_band());
+        // The active band may still belong to the previous edge during a change.
+        let edge = band.map_or(shared.edge, |b| if b.width() < b.height() { DockEdge::Right } else { DockEdge::Bottom });
+        Some((m, placement_area_on_edge(m.work, band, m.rect, edge)))
     }
 
     /// The last known state of the full-screen check (kept up to date by the watch).
@@ -396,6 +410,7 @@ fn bar_data(hwnd: windows::Win32::Foundation::HWND) -> windows::Win32::UI::Shell
 /// The real toolbar calls: messages to Explorer's taskbar window (`SHAppBarMessage`), for this window.
 struct RealBar {
     hwnd: windows::Win32::Foundation::HWND,
+    edge: DockEdge,
 }
 
 impl AppBarCalls for RealBar {
@@ -410,7 +425,10 @@ impl AppBarCalls for RealBar {
 
     fn query(&mut self, edge: Rect) -> Rect {
         let mut d = bar_data(self.hwnd);
-        d.uEdge = windows::Win32::UI::Shell::ABE_BOTTOM;
+        d.uEdge = match self.edge {
+            DockEdge::Bottom => windows::Win32::UI::Shell::ABE_BOTTOM,
+            DockEdge::Right => windows::Win32::UI::Shell::ABE_RIGHT,
+        };
         d.rc = windows::Win32::Foundation::RECT { left: edge.left, top: edge.top, right: edge.right, bottom: edge.bottom };
         unsafe { windows::Win32::UI::Shell::SHAppBarMessage(windows::Win32::UI::Shell::ABM_QUERYPOS, &mut d) };
         rect_of(d.rc)
@@ -418,7 +436,10 @@ impl AppBarCalls for RealBar {
 
     fn set_pos(&mut self, rc: Rect) {
         let mut d = bar_data(self.hwnd);
-        d.uEdge = windows::Win32::UI::Shell::ABE_BOTTOM;
+        d.uEdge = match self.edge {
+            DockEdge::Bottom => windows::Win32::UI::Shell::ABE_BOTTOM,
+            DockEdge::Right => windows::Win32::UI::Shell::ABE_RIGHT,
+        };
         d.rc = windows::Win32::Foundation::RECT { left: rc.left, top: rc.top, right: rc.right, bottom: rc.bottom };
         unsafe { windows::Win32::UI::Shell::SHAppBarMessage(windows::Win32::UI::Shell::ABM_SETPOS, &mut d) };
     }
@@ -434,12 +455,19 @@ impl AppBarCalls for RealBar {
 unsafe fn apply_reservation(hwnd: windows::Win32::Foundation::HWND, ctx: &mut Ctx) {
     use windows::Win32::UI::WindowsAndMessaging::SetTimer;
     // While the host owns the bottom edge no band is registered (the host sets the work area itself): the wish is "none".
-    let want = if APPBAR_SUPPRESSED.load(Ordering::SeqCst) { None } else { ctx.shared().want };
+    let (want, edge) = {
+        let shared = ctx.shared();
+        (if APPBAR_SUPPRESSED.load(Ordering::SeqCst) { None } else { shared.want }, shared.edge)
+    };
     let view = primary_monitor().map(|m| (m.rect, m.work));
-    let applied = ctx.band.apply(&mut RealBar { hwnd }, want, view);
+    let applied = ctx.band.apply_on(&mut RealBar { hwnd, edge }, want, view, edge);
     APPBAR_HELD.store(ctx.band.registered(), Ordering::SeqCst);
     if !ctx.band.registered() {
         ctx.tray_at_registration = None;
+        let stale = ctx.shared().band.take().is_some();
+        if stale && applied != Applied::Released {
+            ctx.emit(SystemEvent::LayoutChanged);
+        }
     }
     match applied {
         Applied::Set(granted) => {
@@ -553,7 +581,7 @@ unsafe extern "system" fn wndproc(hwnd: windows::Win32::Foundation::HWND, msg: u
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
             // (the band is given back: want None)
             SYSTEM_WINDOW.store(0, Ordering::SeqCst);
-            ctx.band.apply(&mut RealBar { hwnd }, None, None);
+            ctx.band.apply(&mut RealBar { hwnd, edge: DockEdge::Bottom }, None, None);
             APPBAR_HELD.store(false, Ordering::SeqCst);
             ctx.shared().band = None;
             drop(ctx);
@@ -698,7 +726,7 @@ unsafe extern "system" fn wndproc(hwnd: windows::Win32::Foundation::HWND, msg: u
                 if wp.0 != 0 {
                     // (written to the log so that a dock that ends with the session says why)
                     log::warn!("shell host exits: the session is ending");
-                    ctx.band.apply(&mut RealBar { hwnd }, None, None);
+                    ctx.band.apply(&mut RealBar { hwnd, edge: DockEdge::Bottom }, None, None);
                 }
                 LRESULT(0)
             }

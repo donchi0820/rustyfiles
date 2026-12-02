@@ -22,13 +22,14 @@ use crate::theme::{self, Palette};
 struct Host(Option<(AnyWindowHandle, Entity<ChooserView>, Option<FocusHandle>)>);
 impl Global for Host {}
 
-/// Opens the chooser over the window.
-pub fn open(window: &mut Window, cx: &mut App) {
+/// Opens the chooser over the window for the folder view `target`: what is ticked goes to that view's columns (the folder's own, or Settings',
+/// as the view decides: issue 755). `None`: Settings' columns.
+pub fn open_for(target: Option<WeakEntity<crate::folder_view::FolderView>>, window: &mut Window, cx: &mut App) {
     if is_open(window, cx) {
         return;
     }
     let restore = window.focused(cx);
-    let view = cx.new(|cx| ChooserView::new(window, cx));
+    let view = cx.new(|cx| ChooserView::new(target, window, cx));
     view.read(cx).input.clone().update(cx, |s, cx| s.focus(window, cx));
     cx.set_global(Host(Some((window.window_handle(), view, restore))));
     window.refresh();
@@ -63,6 +64,8 @@ struct ChooserView {
     focus: FocusHandle,
     /// A line under the list (the limit was reached).
     note: Option<SharedString>,
+    /// The folder view whose columns are chosen (see [`open_for`]).
+    target: Option<WeakEntity<crate::folder_view::FolderView>>,
     _sub: Subscription,
 }
 
@@ -77,7 +80,7 @@ fn category_name(c: Option<Category>) -> &'static str {
 }
 
 impl ChooserView {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(target: Option<WeakEntity<crate::folder_view::FolderView>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Özellik ara…")));
         let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, _, cx| {
             if let InputEvent::Change = ev {
@@ -93,6 +96,7 @@ impl ChooserView {
             scroll: UniformListScrollHandle::new(),
             focus: cx.focus_handle(),
             note: None,
+            target,
             _sub: sub,
         };
         this.refilter(cx);
@@ -124,20 +128,27 @@ impl ChooserView {
         let Some(info) = self.all.get(ix) else { return };
         let (name, width) = (info.canonical.clone(), info.default_width);
         let mut full = false;
-        crate::settings::update(cx, |s| {
-            let mut c = ChosenColumns::from_setting(&s.columns.properties);
+        let mut change = |cols: &mut crate::settings::ColumnPrefs| {
+            let mut c = ChosenColumns::from_setting(&cols.properties);
             let had = c.contains(&name);
             c.toggle(&name, width);
             full = !had && !c.contains(&name);
-            s.columns.properties = c.to_setting();
-        });
+            cols.properties = c.to_setting();
+        };
+        match self.target.as_ref().and_then(|t| t.upgrade()) {
+            Some(view) => view.update(cx, |v, cx| v.update_cols(cx, change)),
+            None => crate::settings::update(cx, |s| change(&mut s.columns)),
+        }
         self.note = full.then(|| format!("{} {}", t!("Bu kadar özellik sütunu seçilebilir:"), pc::MAX_COLUMNS).into());
         cx.notify();
     }
 
     fn render_rows(&mut self, range: std::ops::Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let p = Palette::for_window(window);
-        let chosen = ChosenColumns::from_setting(&cx.global::<crate::settings::Settings>().columns.properties);
+        let chosen = match self.target.as_ref().and_then(|t| t.upgrade()) {
+            Some(view) => ChosenColumns::from_setting(&view.read(cx).col_prefs(cx).properties),
+            None => ChosenColumns::from_setting(&cx.global::<crate::settings::Settings>().columns.properties),
+        };
         let mut out = Vec::with_capacity(range.len());
         for r in range {
             let Some(row) = self.rows.get(r).copied() else { break };

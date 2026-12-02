@@ -184,14 +184,21 @@ impl LeftIsland {
         let k = super::host::size_on(self.mon, cx);
         let [ml, mt, ..] = super::host::insets_on(self.mon, Kind::Left, cx).margins;
         let point = ((f32::from(at.x) - ml) / k, (f32::from(at.y) - mt) / k);
-        let controls = if self.mon.is_home() {
+        let vertical = super::host::vertical(cx);
+        let point = if vertical { (point.1, point.0) } else { point };
+        let controls = if vertical {
+            let mut c = super::empty::left_controls_secondary(Search::Button);
+            let start = self.wanted_length(cx) - plan::SIDE_PAD - pins_extra(self.pins_n) + PIN_START_GAP;
+            c.extend((0..self.pins_n).map(|i| [start + i as f32 * (PIN + PIN_GAP), (rf_win::dock::layout::SIDE_HEIGHT - PIN) / 2.0, PIN, PIN]));
+            c
+        } else if self.mon.is_home() {
             let mut c = super::empty::left_controls();
             c.extend(self.pin_boxes());
             c
         } else {
             super::empty::left_controls_secondary(self.search)
         };
-        if super::empty::side_is_empty(self.width(), super::host::side_height_on(self.mon, cx), &controls, point) {
+        if super::empty::side_is_empty(self.wanted_length(cx), super::host::side_height_on(self.mon, cx), &controls, point) {
             let Some((x, _)) = rf_win::dock::panel::cursor() else { return };
             super::island_menu::open(
                 super::island_menu::MenuRequest {
@@ -217,9 +224,19 @@ impl LeftIsland {
         cx.notify();
     }
 
+    fn wanted_length(&self, cx: &App) -> f32 {
+        if !super::host::vertical(cx) { return self.width(); }
+        let search = plan::shown_search(self.search).is_some();
+        2.0 * plan::SIDE_PAD + plan::LOGO
+            + if search { plan::LOGO_GAP + plan::SEARCH_BUTTON } else { 0.0 }
+            + if self.weather.is_some() { plan::WEATHER_GAP + 36.0 } else { 0.0 }
+            + pins_extra(self.pins_n)
+    }
+
     fn report_width(&mut self, cx: &mut Context<Self>) {
         self.sync_room(cx);
-        if let Some(w) = width_to_report(self.reported, self.width()) {
+        let wanted = self.wanted_length(cx);
+        if let Some(w) = width_to_report(self.reported, wanted) {
             self.reported = w;
             super::host::set_width(self.mon, Kind::Left, w, cx);
         }
@@ -375,7 +392,7 @@ impl Render for LeftIsland {
         }
         // a layout that changed the display's room (a monitor, a size) may take the condition line away or give it back: the width is
         // reported again from a task, never from inside this render
-        if self.sync_room(cx) | self.sync_content(cx) {
+        if self.sync_room(cx) | self.sync_content(cx) || (self.wanted_length(cx) - self.reported).abs() > 0.5 {
             cx.spawn(async move |this, cx| {
                 let _ = this.update(cx, |me, cx| me.report_width(cx));
             })
@@ -397,6 +414,7 @@ impl Render for LeftIsland {
         let k = super::host::size_on(self.mon, cx);
         let me = cx.entity();
         let mon = self.mon;
+        let vertical = super::host::vertical(cx);
         let logo = div()
             .id("dock-logo")
             .relative()
@@ -429,10 +447,11 @@ impl Render for LeftIsland {
         // on a narrow secondary monitor the field is a button: the search picture alone; the setting can make it a button anywhere, or
         // hide it (`plan::shown_search`)
         let shown = plan::shown_search(self.search);
-        let button = shown == Some(Search::Button);
+        let button = vertical || shown == Some(Search::Button);
         let search = shown.is_some().then(|| h_flex()
             .id("dock-search")
-            .ml(px(plan::LOGO_GAP * k))
+            .when(!vertical, |d| d.ml(px(plan::LOGO_GAP * k)))
+            .when(vertical, |d| d.mt(px(plan::LOGO_GAP * k)))
             .w(px(if button { plan::SEARCH_BUTTON } else { plan::SEARCH_W } * k))
             .h(px(if button { plan::SEARCH_BUTTON } else { plan::SEARCH_H } * k))
             .when(!button, |d| d.px(px(plan::FIELD_PAD_X * k)).gap(px(plan::FIELD_GAP * k)))
@@ -443,7 +462,16 @@ impl Render for LeftIsland {
             // (away: the panel's field stands in its place, same size, same look, with the keyboard; this one keeps its room, so the
             // weather does not move, and takes the press for the panel's field, which lies under this window: the text cursor over it,
             // and a press gives the keyboard to the panel's field and does not close the panel)
-            .when(field_hidden, |d| d.opacity(0.0).cursor_text().on_mouse_down(MouseButton::Left, |_, _, cx| super::panel::focus_start_field(cx)))
+            .when(field_hidden, |d| {
+                d.opacity(0.0)
+                    .cursor_text()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| super::panel::focus_start_field(cx))
+                    .on_mouse_down(MouseButton::Right, |ev, window, cx| {
+                        cx.stop_propagation();
+                        let pos = window.bounds().origin + ev.position;
+                        cx.defer(move |cx| super::panel::start_field_context_menu(pos, cx));
+                    })
+            })
             .when(!field_hidden, |d| d.cursor_pointer().hover(move |s| s.bg(pressed)).active(move |s| s.bg(plate)))
             .child(Icon::new(L::Search).size(px(plan::FIELD_ICON * k)).flex_shrink_0().text_color(secondary))
             // what is being typed in the panel above is shown here too; the panel's own field takes the keys (this window is never
@@ -466,7 +494,7 @@ impl Render for LeftIsland {
             }));
 
         // the picture at the left of the temperature and, when the display has room, the condition in words under it
-        let words = self.condition_text();
+        let words = if vertical { None } else { self.condition_text() };
         let weather = self.weather.map(|o| {
             // the text column is exactly as wide as the plan says (the island's width is the sum), whatever the real font makes of the
             // words: a longer one is cut with an ellipsis inside the column and never pushes into the search field
@@ -482,12 +510,20 @@ impl Render for LeftIsland {
                 None => text_14(div(), k).child(o.text()).into_any_element(),
             };
             h_flex()
-                .ml(px(plan::WEATHER_GAP * k))
-                .gap(px(plan::WEATHER_TEXT_GAP * k))
+                .when(!vertical, |d| d.ml(px(plan::WEATHER_GAP * k)).gap(px(plan::WEATHER_TEXT_GAP * k)))
+                .when(vertical, |d| d.flex_col().mt(px(plan::WEATHER_GAP * k)).gap(px(2. * k)))
                 .items_center()
                 .opacity(weather_alpha)
                 // (the panel's widened field lies under this part of the island's window: a press here is a press on that field)
-                .when(field_hidden, |d| d.cursor_text().on_mouse_down(MouseButton::Left, |_, _, cx| super::panel::focus_start_field(cx)))
+                .when(field_hidden, |d| {
+                    d.cursor_text()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| super::panel::focus_start_field(cx))
+                        .on_mouse_down(MouseButton::Right, |ev, window, cx| {
+                            cx.stop_propagation();
+                            let pos = window.bounds().origin + ev.position;
+                            cx.defer(move |cx| super::panel::start_field_context_menu(pos, cx));
+                        })
+                })
                 .child(Icon::new(picture_icon(plan::weather_picture(o.code, o.is_day))).size(px(plan::WEATHER_ICON * k)).flex_shrink_0().text_color(pal.text().hsla()))
                 .child(text)
         });
@@ -502,7 +538,7 @@ impl Render for LeftIsland {
                 let hover = pal.hover_fill().hsla();
                 // (the Start panel's field stops before the launchers, so they keep their place and take clicks while it is open:
                 // only the weather fades into the room the field takes)
-                let mut row = h_flex().ml(px(PIN_START_GAP * k)).gap(px(PIN_GAP * k)).items_center();
+                let mut row = h_flex().when(!vertical, |d| d.ml(px(PIN_START_GAP * k))).when(vertical, |d| d.flex_col().mt(px(PIN_START_GAP * k))).gap(px(PIN_GAP * k)).items_center();
                 for (i, (app, picture)) in pins.into_iter().enumerate() {
                     let glass = self.glass.clone();
                     let (for_click, for_menu, menu_pic) = (app.clone(), app.clone(), picture.clone());
@@ -525,7 +561,7 @@ impl Render for LeftIsland {
                             .on_click(move |_, _, _| super::actions::click_app_reporting(&for_click, rf_win::dock::foreground_root(), |_| {}))
                             .on_mouse_up(MouseButton::Right, move |ev: &MouseUpEvent, window, cx| {
                                 cx.stop_propagation();
-                                let anchor_x = (f32::from(window.bounds().origin.x) + f32::from(ev.position.x)) * window.scale_factor();
+                                let anchor_x = if super::host::vertical(cx) { (f32::from(window.bounds().origin.y) + f32::from(ev.position.y)) * window.scale_factor() } else { (f32::from(window.bounds().origin.x) + f32::from(ev.position.x)) * window.scale_factor() };
                                 super::app_menu::open(super::app_menu::MenuRequest { app: for_menu.clone(), icon: menu_pic.clone(), anchor_x, glass: glass.clone() }, cx);
                             }),
                     );
@@ -537,7 +573,7 @@ impl Render for LeftIsland {
             // a right click on the glass between and around the controls: Windows' Task Manager (the controls are told from the glass
             // by their boxes, `empty.rs::left_controls`, which mirror the row below: padding, logo, gap, field; change one, change both)
             .on_mouse_up(MouseButton::Right, cx.listener(|me, ev: &MouseUpEvent, _, cx| me.right_click(ev.position, cx)))
-            .child(h_flex().size_full().px(px(plan::SIDE_PAD * k)).items_center().child(logo).children(search).children(weather).children(launchers))
+            .child(h_flex().size_full().when(!vertical, |d| d.px(px(plan::SIDE_PAD * k))).when(vertical, |d| d.flex_col().py(px(plan::SIDE_PAD * k))).items_center().child(logo).children(search).children(weather).children(launchers))
     }
 }
 

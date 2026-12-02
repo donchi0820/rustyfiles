@@ -164,6 +164,82 @@ pub fn set(path: &Path, layout: FolderLayout, cx: &mut App) {
     .detach();
 }
 
+// ------------------------------------------------------------------ a folder's own Details columns
+
+/// The Details columns a folder was given in it (Settings › Layout › "Use the same layout and sorting in all folders" off; issue 755:
+/// "it doesn't matter whether I turn it ON or OFF, the layout still applies to all folders": the columns were one set for every
+/// folder). In a file of their own, `folder-columns.json`, so `layouts.json` stays as older builds read it. A folder without an entry
+/// shows the columns of Settings.
+#[derive(Default)]
+struct FolderColumns {
+    map: HashMap<String, crate::settings::ColumnPrefs>,
+    loaded: bool,
+    dirty_gen: u64,
+}
+impl Global for FolderColumns {}
+
+fn columns_file() -> Option<std::path::PathBuf> {
+    crate::settings::app_dir().map(|d| d.join("folder-columns.json"))
+}
+
+fn columns_store(cx: &mut App) -> &mut FolderColumns {
+    if !cx.has_global::<FolderColumns>() {
+        cx.set_global(FolderColumns::default());
+    }
+    let c = cx.global_mut::<FolderColumns>();
+    if !c.loaded {
+        c.loaded = true;
+        if let Some(text) = columns_file().and_then(|f| std::fs::read_to_string(f).ok()) {
+            c.map = serde_json::from_str(&text).unwrap_or_default();
+        }
+    }
+    c
+}
+
+/// The columns `path` was given in it, if any.
+pub fn columns(path: &Path, cx: &mut App) -> Option<crate::settings::ColumnPrefs> {
+    columns_store(cx).map.get(&key(path)).cloned()
+}
+
+/// Keeps `cols` as `path`'s own columns (written in the background, a burst of changes once).
+pub fn set_columns(path: &Path, cols: crate::settings::ColumnPrefs, cx: &mut App) {
+    let s = columns_store(cx);
+    if s.map.get(&key(path)) == Some(&cols) {
+        return;
+    }
+    if s.map.len() >= MAX {
+        let drop: Vec<String> = s.map.keys().take(MAX / 2).cloned().collect();
+        for k in drop {
+            s.map.remove(&k);
+        }
+    }
+    s.map.insert(key(path), cols);
+    s.dirty_gen += 1;
+    let gen_ = s.dirty_gen;
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(std::time::Duration::from_millis(800)).await;
+        let _ = cx.update(|cx| {
+            let s = columns_store(cx);
+            if s.dirty_gen != gen_ {
+                return;
+            }
+            let Ok(text) = serde_json::to_string(&s.map) else { return };
+            if let Some(f) = columns_file() {
+                std::thread::spawn(move || {
+                    if let Some(d) = f.parent() {
+                        let _ = std::fs::create_dir_all(d);
+                    }
+                    let tmp = f.with_extension("json.tmp");
+                    if std::fs::write(&tmp, text).is_ok() {
+                        let _ = std::fs::rename(&tmp, &f);
+                    }
+                });
+            }
+        });
+    })
+    .detach();
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;

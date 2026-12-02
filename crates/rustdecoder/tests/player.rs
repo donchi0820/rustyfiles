@@ -262,6 +262,7 @@ fn clip_prores() -> Option<std::path::PathBuf> {
     let out = temp_dir().join("p_prores_hq.mov");
     if !out.exists() {
         let tmp = out.with_file_name("part-p_prores_hq.mov");
+        let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
         let status = std::process::Command::new("ffmpeg")
             .args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-t", "3", "-vf", "noise=alls=6:allf=t"])
             .args(["-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le", "-f", "mov"])
@@ -269,7 +270,11 @@ fn clip_prores() -> Option<std::path::PathBuf> {
             .status()
             .expect("ffmpeg");
         assert!(status.success(), "ffmpeg could not make the ProRes clip");
-        std::fs::rename(&tmp, &out).unwrap();
+        // (another test making the same clip at the same time may have put it there first)
+        if std::fs::rename(&tmp, &out).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+            assert!(out.exists(), "could not put {} in place", out.display());
+        }
     }
     Some(out)
 }
@@ -319,6 +324,7 @@ fn clip_dnxhr() -> Option<std::path::PathBuf> {
     let out = temp_dir().join("p_dnxhr_hq.mov");
     if !out.exists() {
         let tmp = out.with_file_name("part-p_dnxhr_hq.mov");
+        let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
         let status = std::process::Command::new("ffmpeg")
             .args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-t", "3", "-vf", "noise=alls=6:allf=t"])
             .args(["-c:v", "dnxhd", "-profile:v", "dnxhr_hq", "-pix_fmt", "yuv422p", "-f", "mov"])
@@ -326,7 +332,11 @@ fn clip_dnxhr() -> Option<std::path::PathBuf> {
             .status()
             .expect("ffmpeg");
         assert!(status.success(), "ffmpeg could not make the DNxHR clip");
-        std::fs::rename(&tmp, &out).unwrap();
+        // (another test making the same clip at the same time may have put it there first)
+        if std::fs::rename(&tmp, &out).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+            assert!(out.exists(), "could not put {} in place", out.display());
+        }
     }
     Some(out)
 }

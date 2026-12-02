@@ -116,6 +116,67 @@ pub fn ms_until_next_minute(t: &ClockTime) -> u32 {
     (60_000 - into.min(59_999)).max(1)
 }
 
+/// One of the clocks Windows shows beside its own (Settings › Time & language › Date & time › Additional clocks, at most two): its
+/// name and its time zone. Issue 767: Windows' calendar showed both, the dock's calendar neither.
+#[derive(Clone)]
+pub struct OtherClock {
+    pub name: String,
+    zone: windows::Win32::System::Time::DYNAMIC_TIME_ZONE_INFORMATION,
+}
+
+/// The additional clocks that are switched on (`HKCU\Control Panel\TimeDate\AdditionalClocks\1` and `\2`), in their order. A clock
+/// whose time zone Windows no longer knows is left out. A few registry reads: cheap, but not for every frame.
+pub fn other_clocks() -> Vec<OtherClock> {
+    let Ok(root) = windows_registry::CURRENT_USER.open(r"Control Panel\TimeDate\AdditionalClocks") else { return Vec::new() };
+    ["1", "2"]
+        .iter()
+        .filter_map(|k| {
+            let key = root.open(k).ok()?;
+            if key.get_u32("Enable").ok()? == 0 {
+                return None;
+            }
+            let name = key.get_string("DisplayName").unwrap_or_default();
+            let zone = zone_named(&key.get_string("TzRegKeyName").ok()?)?;
+            Some(OtherClock { name, zone })
+        })
+        .collect()
+}
+
+/// The time zone Windows knows by the key name `key` (`Pacific Standard Time`).
+fn zone_named(key: &str) -> Option<windows::Win32::System::Time::DYNAMIC_TIME_ZONE_INFORMATION> {
+    use windows::Win32::System::Time::{DYNAMIC_TIME_ZONE_INFORMATION, EnumDynamicTimeZoneInformation};
+    for i in 0..1000u32 {
+        let mut z = DYNAMIC_TIME_ZONE_INFORMATION::default();
+        if unsafe { EnumDynamicTimeZoneInformation(i, &mut z) } != 0 {
+            return None;
+        }
+        if crate::wide::from_wide(&z.TimeZoneKeyName).eq_ignore_ascii_case(key) {
+            return Some(z);
+        }
+    }
+    None
+}
+
+impl OtherClock {
+    /// The time on this clock now.
+    pub fn now(&self) -> Option<ClockTime> {
+        use windows::Win32::System::SystemInformation::GetSystemTime;
+        use windows::Win32::System::Time::SystemTimeToTzSpecificLocalTimeEx;
+        let utc = unsafe { GetSystemTime() };
+        let mut s = Default::default();
+        unsafe { SystemTimeToTzSpecificLocalTimeEx(Some(&self.zone), &utc, &mut s) }.ok()?;
+        Some(ClockTime {
+            year: s.wYear,
+            month: s.wMonth as u8,
+            day: s.wDay as u8,
+            hour: s.wHour as u8,
+            minute: s.wMinute as u8,
+            second: s.wSecond as u8,
+            millisecond: s.wMilliseconds,
+        })
+    }
+}
+
 /// The user's local time now.
 pub fn local_time() -> ClockTime {
     use windows::Win32::System::SystemInformation::GetLocalTime;
@@ -243,6 +304,27 @@ mod tests {
             let l = system_lines(seconds);
             assert!(!l.time.is_empty() && !l.date.is_empty(), "{l:?}");
             assert!(l.time.contains(':') || l.time.contains('.'), "{l:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod other_clock_tests {
+    /// A zone every Windows knows is found by its key name, in any case, and gives a time; a made-up one is not found.
+    #[test]
+    fn a_known_zone_is_found_and_tells_the_time() {
+        let z = super::zone_named("utc").expect("UTC is known");
+        let c = super::OtherClock { name: "UTC".into(), zone: z };
+        let t = c.now().expect("a time");
+        assert!(t.year >= 2024 && t.hour < 24 && t.minute < 60);
+        assert!(super::zone_named("No Such Standard Time").is_none());
+    }
+
+    /// Reading the user's list never panics (here: whatever this machine has set).
+    #[test]
+    fn the_users_list_is_read() {
+        for c in super::other_clocks() {
+            assert!(c.now().is_some(), "{}", c.name);
         }
     }
 }

@@ -20,6 +20,7 @@ fn interlaced_clip() -> std::path::PathBuf {
         return out;
     }
     let tmp = out.with_extension("part.mp4");
+    let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
     let st = Command::new("ffmpeg")
         .args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=60", "-t", "2", "-vf", "interlace=scan=tff", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-profile:v", "high"])
         .args(["-x264-params", "tff=1:bframes=2:keyint=30", "-r", "30"])
@@ -27,7 +28,11 @@ fn interlaced_clip() -> std::path::PathBuf {
         .status()
         .expect("ffmpeg");
     assert!(st.success());
-    std::fs::rename(&tmp, &out).unwrap();
+    // (another test making the same clip at the same time may have put it there first)
+    if std::fs::rename(&tmp, &out).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        assert!(out.exists(), "could not put {} in place", out.display());
+    }
     out
 }
 

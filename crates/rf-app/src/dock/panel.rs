@@ -90,6 +90,8 @@ trait Hooks {
     fn redraw(&self, _cx: &mut App) {}
     /// The keyboard goes to the view's text field (only the Start panel has one).
     fn focus_field(&self, _cx: &mut App) {}
+    /// Opens the text right-click menu on the view's text field at `screen_pos` (logical screen coords).
+    fn field_context_menu(&self, _screen_pos: Point<Pixels>, _cx: &mut App) {}
     /// The dock ends: the window goes with it.
     fn remove(&self, cx: &mut App);
 }
@@ -231,7 +233,7 @@ impl Hooks for StartHooks {
         // keeps it inside the work area)
         let room = host::monitor_work(cx)
             .zip(host::visible_glass_rect(Kind::Left, cx))
-            .map(|((scale, work), glass)| rf_win::dock::startpage::room_above(glass.top, work.top, scale, geo::GAP));
+            .map(|((scale, work), glass)| if host::vertical(cx) { work.height() as f32 / scale } else { rf_win::dock::startpage::room_above(glass.top, work.top, scale, geo::GAP) });
         (START_SIZE.0, room.map_or(START_SIZE.1, rf_win::dock::startpage::panel_height))
     }
     fn redraw(&self, cx: &mut App) {
@@ -243,6 +245,9 @@ impl Hooks for StartHooks {
     }
     fn focus_field(&self, cx: &mut App) {
         let _ = self.handle.update(cx, |v, window, cx| v.focus_search(window, cx));
+    }
+    fn field_context_menu(&self, screen_pos: Point<Pixels>, cx: &mut App) {
+        let _ = self.handle.update(cx, |v, window, cx| v.open_field_menu(screen_pos, window, cx));
     }
     fn remove(&self, cx: &mut App) {
         let _ = self.handle.update(cx, |v, window, cx| {
@@ -388,6 +393,13 @@ pub fn set_typed(text: &str, cx: &mut App) {
 pub fn focus_start_field(cx: &mut App) {
     let Some(hooks) = panel(cx).and_then(|p| p.slot(PanelId::START)).map(|s| s.hooks.clone()) else { return };
     hooks.focus_field(cx);
+}
+
+/// A right click on the left island's search field while the panel's glass has grown out of it:
+/// forwards the text-box context menu to the Start panel's own search field.
+pub fn start_field_context_menu(screen_pos: Point<Pixels>, cx: &mut App) {
+    let Some(hooks) = panel(cx).and_then(|p| p.slot(PanelId::START)).map(|s| s.hooks.clone()) else { return };
+    hooks.field_context_menu(screen_pos, cx);
 }
 
 /// A right click on the island's Start button: the Start panel with the button's own menu (`sys_menu.rs`) open in it. The panel is
@@ -536,11 +548,11 @@ fn open_panel(id: PanelId, cx: &mut App) {
     let dark = dark_now(&island);
     // A panel that grows out of its island (with the setting on) has a window as big as the grown glass; see grow_host.rs.
     let size = hooks.size(cx);
-    let panel_rect = geo::place(glass, size, scale, side, work);
+    let panel_rect = geo::place_on_edge(glass, size, scale, side, work, host::dock_edge(cx));
     // (not where the grown glass would lie under another island: that screen opens the panel the ordinary way, see `grow_host::fits`)
-    let grow_cfg = grow_host::config(id, kind, cx).filter(|cfg| grow_host::fits(*cfg, glass, panel_rect, scale, cx));
+    let grow_cfg = grow_host::config(id, kind, cx).filter(|_| !host::vertical(cx)).filter(|cfg| grow_host::fits(*cfg, glass, panel_rect, scale, cx));
     // (a panel that grows gives up its own bottom row, the island's row is its bottom row: placed with the smaller height)
-    let panel_rect = grow_cfg.map_or(panel_rect, |cfg| geo::place(glass, grow_host::panel_size(cfg, size), scale, side, work));
+    let panel_rect = grow_cfg.map_or(panel_rect, |cfg| geo::place_on_edge(glass, grow_host::panel_size(cfg, size), scale, side, work, host::dock_edge(cx)));
     // pressed again while the panel shrinks back into its island: the motion turns round and the panel keeps what it shows
     let reversal = grow_cfg.is_some() && grow_host::is_closing(id, cx);
     let grown = grow_cfg.and_then(|cfg| grow_host::prepare(grow_host::Prep { id, cfg, side, island_glass: glass, panel: panel_rect, hwnd, island: island.clone(), dark, scale }, cx));
@@ -591,7 +603,7 @@ fn open_panel(id: PanelId, cx: &mut App) {
     }
     // the rectangle again: opening may have changed what the panel wants to show (its height)
     let size = hooks.size(cx);
-    let panel_rect = geo::place(glass, grow_cfg.map_or(size, |cfg| grow_host::panel_size(cfg, size)), scale, side, work);
+    let panel_rect = geo::place_on_edge(glass, grow_cfg.map_or(size, |cfg| grow_host::panel_size(cfg, size)), scale, side, work, host::dock_edge(cx));
     let grown = grow_cfg.and_then(|cfg| grow_host::prepare(grow_host::Prep { id, cfg, side, island_glass: glass, panel: panel_rect, hwnd, island: island.clone(), dark, scale }, cx));
     let rect = grown.unwrap_or(panel_rect);
     {
@@ -690,12 +702,12 @@ fn refit(id: PanelId, size: Option<(f32, f32)>, cx: &mut App) {
     // again against them, with the same rule the opening used. One that now lies under another island cannot stay: the panel is put
     // away at once (a deferred close: this can run inside the panel's own update, which must not be re-entered).
     if let Some(cfg) = grow_cfg
-        && !grow_host::fits(cfg, glass, geo::place(glass, size, scale, side, work), scale, cx)
+        && !grow_host::fits(cfg, glass, geo::place_on_edge(glass, size, scale, side, work, host::dock_edge(cx)), scale, cx)
     {
         cx.defer(|cx| close(CloseCause::LayoutChanged, cx));
         return;
     }
-    let panel_rect = geo::place(glass, grow_cfg.map_or(size, |cfg| grow_host::panel_size(cfg, size)), scale, side, work);
+    let panel_rect = geo::place_on_edge(glass, grow_cfg.map_or(size, |cfg| grow_host::panel_size(cfg, size)), scale, side, work, host::dock_edge(cx));
     let grown = grow_cfg.and_then(|cfg| {
         let dark = dark_now(&island);
         grow_host::prepare(grow_host::Prep { id, cfg, side, island_glass: glass, panel: panel_rect, hwnd, island, dark, scale }, cx)
@@ -766,7 +778,7 @@ fn watch_once(serial: u64, cx: &mut App) -> bool {
     let Some(p) = cx.try_global::<PanelHost>() else { return false };
     let Some(open) = p.open.filter(|_| p.serial == serial) else { return false };
     let Some(slot) = p.slot(open) else { return false };
-    let (hwnd, kind) = (slot.hwnd, slot.kind);
+    let (hwnd, kind, slot_window) = (slot.hwnd, slot.kind, slot.window);
     let (rect, opened_at, been_front, was_down) = (p.rect, p.opened_at, p.been_front, p.mouse_was_down);
     // (a panel that grows is "on" where its glass is now, not where it will be: a click on the desktop above the half-grown glass is outside)
     let rect = grow_host::visible_rect(cx).unwrap_or(rect);
@@ -776,6 +788,16 @@ fn watch_once(serial: u64, cx: &mut App) -> bool {
     let fg = rf_win::dock::foreground_root();
     let front = fg == hwnd;
     let down = geo::any_button_down();
+    // Keep the panel up while its own text-box right-click menu (text_menu.rs) has the foreground.
+    if crate::fluent_menu::is_open_for(slot_window, cx) {
+        let p = cx.global_mut::<PanelHost>();
+        p.mouse_was_down = down;
+        p.opened_at = Instant::now()
+            .checked_sub(Duration::from_millis(geo::FOREGROUND_GRACE_MS.saturating_sub(300)))
+            .unwrap_or_else(Instant::now);
+        p.been_front = false;
+        return true;
+    }
     // (the Start corner of its monitor is the open left panel's own button too: closing on its press would open it again on the
     // release, issue 313)
     let at = geo::cursor();

@@ -30,6 +30,8 @@ pub enum RootKind {
     Profile,
     Fixed,
     Removable,
+    /// A fixed disk on an outside bus (an external hard disk): ejected like a removable one.
+    External,
     Network,
     Optical,
 }

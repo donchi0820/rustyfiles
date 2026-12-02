@@ -288,6 +288,7 @@ fn root_icon_names(kind: RootKind) -> &'static [&'static str] {
         RootKind::Profile => &["user-home", "folder-home"],
         RootKind::Fixed => &["drive-harddisk", "drive-harddisk-system"],
         RootKind::Removable => &["drive-removable-media", "drive-harddisk-usb", "drive-harddisk"],
+        RootKind::External => &["drive-harddisk-usb", "drive-harddisk"],
         RootKind::Network => &["network-server", "folder-remote"],
         RootKind::Optical => &["drive-optical", "drive-cdrom"],
     }
@@ -354,7 +355,9 @@ impl SidebarTree {
             specs.push(RootSpec { label: rf_core::history::display_name(&home), path: home, kind: RootKind::Profile });
         }
         for d in &places.drives {
-            specs.push(RootSpec { path: d.root.clone(), label: crate::places::drive_name(d), kind: root_kind(d.kind) });
+            // (an external hard disk is a fixed disk to Windows; it gets the eject button all the same, discussion 762)
+            let kind = if d.external { RootKind::External } else { root_kind(d.kind) };
+            specs.push(RootSpec { path: d.root.clone(), label: crate::places::drive_name(d), kind });
         }
         let key: Vec<(PathBuf, String, RootKind)> = specs.iter().map(|s| (s.path.clone(), s.label.clone(), s.kind)).collect();
         if key == self.last_roots {
@@ -725,7 +728,7 @@ impl SidebarTree {
             Some(RootKind::Removable) => L::Usb,
             Some(RootKind::Network) => L::Network,
             Some(RootKind::Optical) => L::Disc3,
-            Some(RootKind::Fixed) => L::HardDrive,
+            Some(RootKind::Fixed | RootKind::External) => L::HardDrive,
             None if expanded => L::FolderOpen,
             None => L::Folder,
         }
@@ -825,7 +828,7 @@ impl SidebarTree {
         let (drop_bg, drop_border) = (p.selection, p.accent);
         let full_name = deep.then(|| SharedString::from(crate::rtl::display_text(&info.label)));
         // a USB stick's or a disc's root: "Güvenle çıkar" at the row's end, as in Explorer's navigation pane
-        let eject_letter = matches!(root, Some(RootKind::Removable | RootKind::Optical))
+        let eject_letter = matches!(root, Some(RootKind::Removable | RootKind::Optical | RootKind::External))
             .then(|| info.path.to_str().and_then(|s| s.chars().next()).filter(|c| c.is_ascii_alphabetic()))
             .flatten();
         let eject_hover = p.pressed;

@@ -47,6 +47,7 @@ fn make_clip(c: &Clip) -> PathBuf {
         return out;
     }
     let tmp = out.with_extension("part.mp4");
+    let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
     let vf = if c.vf.is_empty() { "noise=alls=6:allf=t".to_string() } else { format!("noise=alls=6:allf=t,{}", c.vf) };
     let mut cmd = Command::new("ffmpeg");
     cmd.args(["-y", "-v", "error", "-f", "lavfi", "-i"]).arg(format!("testsrc2=size={}:rate=30", c.size)).args(["-t", &c.secs.to_string(), "-vf", &vf]);
@@ -66,7 +67,11 @@ fn make_clip(c: &Clip) -> PathBuf {
         return PathBuf::new();
     }
     assert!(status.success(), "ffmpeg could not make {}", c.name);
-    std::fs::rename(&tmp, &out).unwrap();
+    // (another test making the same clip at the same time may have put it there first)
+    if std::fs::rename(&tmp, &out).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        assert!(out.exists(), "could not put {} in place", out.display());
+    }
     out
 }
 
@@ -280,6 +285,7 @@ fn to_transport_stream(src: &Path, name: &str) -> Option<PathBuf> {
     let out = temp_dir().join(name);
     if !out.exists() {
         let tmp = out.with_extension("part");
+        let tmp = tmp.with_file_name(format!("{}{:?}-{}", std::process::id(), std::thread::current().id(), tmp.file_name().unwrap().to_string_lossy()));
         let m2ts = name.ends_with(".m2ts");
         let mut cmd = Command::new("ffmpeg");
         cmd.args(["-y", "-v", "error", "-i"]).arg(src).args(["-c", "copy", "-f", "mpegts"]);
@@ -290,7 +296,11 @@ fn to_transport_stream(src: &Path, name: &str) -> Option<PathBuf> {
         if !cmd.status().is_ok_and(|s| s.success()) {
             return None;
         }
-        std::fs::rename(&tmp, &out).unwrap();
+        // (another test making the same clip at the same time may have put it there first)
+        if std::fs::rename(&tmp, &out).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+            assert!(out.exists(), "could not put {} in place", out.display());
+        }
     }
     Some(out)
 }

@@ -135,6 +135,7 @@ pub mod sound;
 pub mod toast_post;
 pub mod toasts;
 pub mod tree_watch;
+pub mod ui_watch;
 pub mod wide;
 pub mod workfit;
 

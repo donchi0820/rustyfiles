@@ -180,6 +180,24 @@ pub enum DockSearch {
     Hidden,
 }
 
+/// The edge on which the dock is placed. Older settings keep the bottom dock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum DockPosition {
+    #[default]
+    Bottom,
+    Right,
+}
+
+impl DockPosition {
+    pub fn edge(self) -> rf_win::dock::layout::DockEdge {
+        match self {
+            Self::Bottom => rf_win::dock::layout::DockEdge::Bottom,
+            Self::Right => rf_win::dock::layout::DockEdge::Right,
+        }
+    }
+}
+
 /// Settings -> Dock: which dock shows which running app when there is a dock on every monitor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -1065,6 +1083,8 @@ pub struct Settings {
     pub dock_enabled: bool,
     /// The dock keeps other windows from going under it (it registers as an application desktop toolbar).
     pub dock_reserve: bool,
+    /// Place the dock on the bottom or right edge.
+    pub dock_position: DockPosition,
     /// The city the dock's weather is for. Empty: no weather and no network request.
     pub dock_weather_city: String,
     /// The dock's weather is for the PC's approximate position from Windows' location service (off by default). The order: the position
@@ -1479,6 +1499,7 @@ impl Default for Settings {
             palette_folder_history: true,
             dock_enabled: false,
             dock_reserve: true,
+            dock_position: DockPosition::Bottom,
             dock_weather_city: String::new(),
             dock_weather_location: false,
             dock_own_start: true,
@@ -2578,12 +2599,16 @@ dock_own_notifications = 3
 
     #[test]
     fn the_dock_settings_round_trip() {
-        let s = Settings { dock_enabled: true, dock_reserve: false, dock_weather_city: "Erzincan".into(), ..Default::default() };
+        use super::DockPosition;
+        assert_eq!(Settings::default().dock_position, DockPosition::Bottom);
+        let s = Settings { dock_enabled: true, dock_reserve: false, dock_position: DockPosition::Right, dock_weather_city: "Erzincan".into(), ..Default::default() };
         let text = toml::to_string_pretty(&s).unwrap();
         let back = Settings::parse_lenient(&text).unwrap();
         assert!(back.dock_enabled);
         assert!(!back.dock_reserve);
         assert_eq!(back.dock_weather_city, "Erzincan");
+        assert_eq!(back.dock_position, DockPosition::Right);
+        assert_eq!(back.dock_position.edge(), rf_win::dock::layout::DockEdge::Right);
     }
 
     #[test]

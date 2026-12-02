@@ -26,6 +26,10 @@ fn offers(editable: bool, masked: bool, selected: bool) -> (bool, bool, bool) {
 }
 
 fn show(state: &Entity<InputState>, window: &mut Window, cx: &mut App) {
+    show_at(state, window.mouse_position(), window, cx);
+}
+
+pub(crate) fn show_at(state: &Entity<InputState>, at: Point<Pixels>, window: &mut Window, cx: &mut App) {
     let (editable, masked, selected) = {
         let s = state.read(cx);
         let p = s.presentation();
@@ -47,7 +51,6 @@ fn show(state: &Entity<InputState>, window: &mut Window, cx: &mut App) {
         Item::Separator,
         Item::action(t!("Tümünü seç"), MenuIcon::None, act(|| Box::new(SelectAll))).hint("Ctrl+A"),
     ];
-    let at = window.mouse_position();
     crate::fluent_menu::show(Menu { quick: Vec::new(), items }, at, window, cx);
 }
 

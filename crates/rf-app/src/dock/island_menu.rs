@@ -301,7 +301,7 @@ pub fn open(req: MenuRequest, cx: &mut App) {
 fn basis_of(mon: MonId, kind: host::Kind, cx: &App) -> Option<(f32, Rect, i32)> {
     let (scale, work) = host::monitor_work(cx)?;
     let glass = host::current_glass_rect_on(mon, kind, cx)?;
-    Some((scale, work, glass.top))
+    Some((scale, work, if host::vertical(cx) { glass.left } else { glass.top }))
 }
 
 fn on_window_close(cx: &mut App) {
@@ -350,7 +350,7 @@ fn open_now(req: MenuRequest, cx: &mut App) {
     }
     let h = height(&items);
     let _ = handle.update(cx, |v, _, cx| v.on_open(items, req.glass.clone(), cx));
-    let rect = place::above_icon(req.anchor_x.round() as i32, glass_top, (WIDTH, h), scale, host::size_on(req.mon, cx), work);
+    let rect = if host::vertical(cx) { let y = geo::cursor().map_or(req.anchor_x.round() as i32, |(_, y)| y); place::beside_icon(y, glass_top, (WIDTH, h), scale, host::size_on(req.mon, cx), work) } else { place::above_icon(req.anchor_x.round() as i32, glass_top, (WIDTH, h), scale, host::size_on(req.mon, cx), work) };
     host_g(cx).rect = rect;
     cx.spawn(async move |cx| {
         rf_win::window::set_dark_mode(hwnd, dark);

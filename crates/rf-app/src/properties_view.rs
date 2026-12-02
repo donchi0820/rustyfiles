@@ -71,6 +71,16 @@ pub fn open(paths: Vec<PathBuf>, images: Entity<ImageCache>, cx: &mut App) {
 /// the compatibility settings ... are all applied in one place, [`PropsView::apply`], which refuses). The desktop preview uses it
 /// for files it is not allowed to change.
 pub fn open_with(paths: Vec<PathBuf>, images: Entity<ImageCache>, locked: bool, cx: &mut App) {
+    open_on(paths, images, locked, Page::General, cx)
+}
+
+/// [`open_with`] on page `start` (General, or the Hashes of one file).
+fn open_on(paths: Vec<PathBuf>, images: Entity<ImageCache>, locked: bool, start: Page, cx: &mut App) {
+    open_on_display(paths, images, locked, start, true, cx)
+}
+
+/// `may_wait`: the window in front may be asked for its display later, once it is free (see below).
+fn open_on_display(paths: Vec<PathBuf>, images: Entity<ImageCache>, locked: bool, start: Page, may_wait: bool, cx: &mut App) {
     if paths.is_empty() {
         return;
     }
@@ -80,7 +90,18 @@ pub fn open_with(paths: Vec<PathBuf>, images: Entity<ImageCache>, locked: bool, 
             return;
         }
     }
-    let display = cx.active_window().and_then(|w| w.update(cx, |_, w, cx| w.display(cx).map(|d| d.id())).ok().flatten());
+    // The window in front names the display. Opened from that window's own click (the preview's "Calculate hash", its right-click
+    // menu), the window is in the middle of being updated and cannot be asked: the display came back empty and the window opened on
+    // the primary monitor, whichever monitor the app was on (Discord, 2026-12-01: "Properties opens on the primary monitor"). Then it
+    // is asked once more right after, when that update is over.
+    let display = match cx.active_window().map(|w| w.update(cx, |_, w, cx| w.display(cx).map(|d| d.id()))) {
+        Some(Ok(d)) => d,
+        Some(Err(_)) if may_wait => {
+            cx.defer(move |cx| open_on_display(paths, images, locked, start, false, cx));
+            return;
+        }
+        _ => None,
+    };
     // the size the user last left it at, or the default, never more than most of the display (it was 500 x 680 always, which filled a
     // laptop's screen at 150 %: "it would be nice if file properties opened up in a small window", a Discord report)
     let screen = display.and_then(|id| cx.find_display(id)).or_else(|| cx.primary_display()).map(|d| d.bounds().size);
@@ -99,12 +120,24 @@ pub fn open_with(paths: Vec<PathBuf>, images: Entity<ImageCache>, locked: bool, 
         cx.new(|cx| {
             let mut v = PropsView::new(paths, images, window, cx);
             v.locked = locked;
+            // (opened on a page of its own: the Hashes of one file, see `open_hashes`; the page is there once the item is read)
+            if start == Page::Hashes && v.paths.len() == 1 && v.paths[0].is_file() {
+                let path = v.paths[0].clone();
+                v.hash = Some(cx.new(|cx| crate::hash_panel::HashPanel::new(path, cx)));
+                v.start_page = Some(Page::Hashes);
+            }
             v
         })
     }) {
         Ok((handle, _)) => OPEN.with(|o| o.borrow_mut().push((key, locked, handle))),
         Err(e) => log::error!("properties window: {e:#}"),
     }
+}
+
+/// Opens Properties for one file on its Hashes page: the preview pane's "Calculate hash" (Discord, 2026-12-01: the hashes squeezed
+/// the preview; Files keeps them in Properties too). A Properties window of the file that is open already is brought forward.
+pub fn open_hashes(path: PathBuf, images: Entity<ImageCache>, cx: &mut App) {
+    open_on(vec![path], images, false, Page::Hashes, cx);
 }
 
 /// A Properties window renamed its item: it is that item's window from now on.
@@ -348,6 +381,8 @@ pub struct PropsView {
     busy: bool,
     /// Opened by [`open_with`] as locked: [`PropsView::apply`] writes nothing.
     locked: bool,
+    /// The page asked for at the opening (see `open_hashes`): shown as soon as the item is read and the page is there.
+    start_page: Option<Page>,
     frame_dark: Option<bool>,
     cancel: Arc<AtomicBool>,
     focus: FocusHandle,
@@ -462,6 +497,7 @@ impl PropsView {
             cancel: Default::default(),
             focus: cx.focus_handle(),
             locked: false,
+            start_page: None,
         };
         v.load(window, cx);
         window.focus(&v.focus, cx);
@@ -2159,6 +2195,10 @@ impl Render for PropsView {
 
         // tabs (they wrap onto a second row when many, as Windows' do)
         let pages = self.pages();
+        if let Some(start) = self.start_page.filter(|s| pages.iter().any(|(pg, _)| pg == s)) {
+            self.page = start;
+            self.start_page = None;
+        }
         if !pages.iter().any(|(pg, _)| *pg == self.page) {
             self.page = Page::General;
         }

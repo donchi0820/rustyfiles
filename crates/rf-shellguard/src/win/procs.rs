@@ -120,6 +120,52 @@ fn end_process_running(pid: u32, image: &Path) -> bool {
     }
 }
 
+/// The file name of the program that owns `GetShellWindow()`, visible or not; `None` when there is no shell window.
+fn shell_window_program() -> Option<String> {
+    // SAFETY: plain queries.
+    unsafe {
+        let hwnd = GetShellWindow();
+        if hwnd.0.is_null() {
+            return None;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        (pid != 0).then(|| image_name(pid)).flatten()
+    }
+}
+
+/// Starts Windows' `ShellAppRuntime.exe`, the host Store apps need to finish starting, which Explorer starts at sign-in.
+///
+/// WHY (issue 771): with rustyfiles as the shell, Settings, the Store and Calculator came up as white splash screens (TWinUI
+/// `0x80040900`): their process starts in its AppContainer, but the activation is finished by the shell side that ShellAppRuntime
+/// provides. It must come BEFORE the host: started after it, the frames stayed on the splash screen. `Ok(false)`: not needed
+/// (Explorer or ShellAppRuntime already own the shell window) or not there (Windows 10, older builds). It waits at most 5 s for
+/// the shell window, so a broken component never holds the sign-in up.
+pub fn start_shell_app_runtime() -> Result<bool, String> {
+    if shell_window_program().is_some_and(|n| n.eq_ignore_ascii_case("explorer.exe") || n.eq_ignore_ascii_case("ShellAppRuntime.exe")) {
+        return Ok(false);
+    }
+    let root = std::env::var_os("SystemRoot").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    let path = root.join("System32").join("ShellAppRuntime.exe");
+    if !path.is_file() {
+        return Ok(false);
+    }
+    Command::new(&path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if shell_window_program().is_some_and(|n| n.eq_ignore_ascii_case("ShellAppRuntime.exe")) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Ok(true)
+}
+
 /// Is `GetShellWindow()` a visible window of explorer.exe?
 fn explorer_owns_shell_window() -> bool {
     // SAFETY: plain queries.

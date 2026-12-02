@@ -283,6 +283,7 @@ struct HostState {
     restore: Option<FocusHandle>,
     popup: bool,
     wins: Wins,
+    on_dismiss: Rc<RefCell<Option<Box<dyn FnOnce(&mut App)>>>>,
 }
 
 struct Host(Option<HostState>);
@@ -374,7 +375,7 @@ fn show_ex(
         let display = crate::theme::popup_display(window, cx);
         let wins: Wins = Default::default();
         view.update(cx, |m, _| m.popup = Some(PopupState { anchor, area, display, wins: wins.clone() }));
-        cx.set_global(Host(Some(HostState { main, view: view.clone(), restore: restore.clone(), popup: true, wins })));
+        cx.set_global(Host(Some(HostState { main, view: view.clone(), restore: restore.clone(), popup: true, wins, on_dismiss: Default::default() })));
         gpui_windows::KEEP_ACTIVE_LOOK.store(true, std::sync::atomic::Ordering::Relaxed);
         if sync_popups(&view, cx) {
             // follow level changes (submenus opening, shell items arriving)
@@ -391,8 +392,8 @@ fn show_ex(
         gpui_windows::KEEP_ACTIVE_LOOK.store(false, std::sync::atomic::Ordering::Relaxed);
         view.update(cx, |m, _| m.popup = None);
     }
+    cx.set_global(Host(Some(HostState { main, view: view.clone(), restore, popup: false, wins: Default::default(), on_dismiss: Default::default() })));
     window.focus(&view.read(cx).focus.clone(), cx);
-    cx.set_global(Host(Some(HostState { main, view: view.clone(), restore, popup: false, wins: Default::default() })));
     window.refresh();
     view
 }
@@ -400,6 +401,19 @@ fn show_ex(
 /// Whether any menu is open (toolbar buttons hide their tooltips meanwhile).
 pub fn is_open(cx: &App) -> bool {
     host(cx).is_some()
+}
+
+/// Whether an open menu belongs to `window`.
+pub fn is_open_for(window: WindowId, cx: &App) -> bool {
+    host(cx).is_some_and(|h| h.main.window_id() == window)
+}
+
+/// Runs `f` if the open menu for `window` closes without giving focus back to `window`
+/// (e.g. the user clicked outside into another window).
+pub fn on_dismiss_for(window: WindowId, f: impl FnOnce(&mut App) + 'static, cx: &mut App) {
+    if let Some(h) = host(cx).filter(|h| h.main.window_id() == window) {
+        *h.on_dismiss.borrow_mut() = Some(Box::new(f));
+    }
 }
 
 /// The open in-window menu, if it belongs to `window` (the workspace paints it as its top layer).
@@ -457,7 +471,7 @@ fn watch_orphan(view: Entity<MenuView>, cx: &mut App) {
                     });
                 if geo::menu_orphaned(outside, front_is_ours(), opened.elapsed().as_millis() as u64) {
                     log::info!("menu: put away by its watch (it was not the window in front)");
-                    let _ = h.main.update(cx, |_, window, cx| close(window, cx));
+                    let _ = h.main.update(cx, |_, window, cx| close_inner(false, window, cx));
                     return false;
                 }
                 true
@@ -470,9 +484,30 @@ fn watch_orphan(view: Entity<MenuView>, cx: &mut App) {
     .detach();
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AfterClose {
+    Restore,
+    RefreshMain,
+    DismissOwner,
+}
+
+fn after_close(restore_window: bool, main_is_active: bool) -> AfterClose {
+    if restore_window {
+        AfterClose::Restore
+    } else if main_is_active {
+        AfterClose::RefreshMain
+    } else {
+        AfterClose::DismissOwner
+    }
+}
+
 /// Closes the open menu (if any) and gives focus back. `window` is the window whose handler
 /// asks (the app window, or one of the menu's own popups).
 pub fn close(window: &mut Window, cx: &mut App) {
+    close_inner(true, window, cx);
+}
+
+fn close_inner(restore_window: bool, window: &mut Window, cx: &mut App) {
     let Some(h) = host(cx) else { return };
     cx.set_global(Host(None));
     if !h.popup {
@@ -495,13 +530,30 @@ pub fn close(window: &mut Window, cx: &mut App) {
         if host(cx).is_some() {
             return;
         }
-        let _ = h.main.update(cx, |_, window, cx| {
-            window.activate_window();
-            if let Some(f) = &h.restore {
-                window.focus(f, cx);
+        match after_close(restore_window, cx.active_window() == Some(h.main)) {
+            AfterClose::Restore => {
+                let hwnd = h.main
+                    .update(cx, |_, window, cx| {
+                        if let Some(f) = &h.restore {
+                            window.focus(f, cx);
+                        }
+                        window.refresh();
+                        crate::look::window::hwnd_of(window)
+                    })
+                    .unwrap_or(0);
+                if hwnd != 0 {
+                    cx.spawn(async move |_| rf_win::window::bring_to_front_quietly(hwnd)).detach();
+                }
             }
-            window.refresh();
-        });
+            AfterClose::RefreshMain => {
+                let _ = h.main.update(cx, |_, window, _| window.refresh());
+            }
+            AfterClose::DismissOwner => {
+                if let Some(cb) = h.on_dismiss.borrow_mut().take() {
+                    cb(cx);
+                }
+            }
+        }
     });
 }
 
@@ -547,7 +599,10 @@ fn run_in_main(run: Run, window: &mut Window, cx: &mut App) {
             cx.defer(move |cx| {
                 let now: Vec<WindowId> = cx.windows().into_iter().map(|w| w.window_id()).collect();
                 if should_reactivate_menu_owner(host(cx).is_some(), &before, &now) {
-                    let _ = main.update(cx, |_, window, _| window.activate_window());
+                    let hwnd = main.update(cx, |_, window, _| crate::look::window::hwnd_of(window)).unwrap_or(0);
+                    if hwnd != 0 {
+                        cx.spawn(async move |_| rf_win::window::bring_to_front_quietly(hwnd)).detach();
+                    }
                 }
             });
         });
@@ -701,7 +756,7 @@ impl LevelView {
                     let ours: Vec<AnyWindowHandle> = h.wins.borrow().iter().map(|w| w.0).collect();
                     let active = cx.active_window();
                     if active.is_none_or(|a| !ours.contains(&a)) {
-                        let _ = h.main.update(cx, |_, window, cx| close(window, cx));
+                        let _ = h.main.update(cx, |_, window, cx| close_inner(false, window, cx));
                     }
                 });
             }),
@@ -1751,7 +1806,15 @@ fn mnemonic_match(items: &[Item], current_hl: Option<usize>, ch: char) -> Mnemon
 
 #[cfg(test)]
 mod tests {
-    use super::{Capsule, Item, MenuIcon, MnemonicMatch, capsule_target, level_height, mnemonic_candidates, mnemonic_match, should_reactivate_menu_owner, without_stray_separators};
+    use super::{AfterClose, Capsule, Item, MenuIcon, MnemonicMatch, after_close, capsule_target, level_height, mnemonic_candidates, mnemonic_match, should_reactivate_menu_owner, without_stray_separators};
+
+    #[test]
+    fn after_close_restores_refreshes_or_dismisses() {
+        assert_eq!(after_close(true, true), AfterClose::Restore);
+        assert_eq!(after_close(true, false), AfterClose::Restore);
+        assert_eq!(after_close(false, true), AfterClose::RefreshMain);
+        assert_eq!(after_close(false, false), AfterClose::DismissOwner);
+    }
 
     /// Issue 368: when an empty "Show more options" row goes, the separators around it do not pile up.
     #[test]
