@@ -69,6 +69,42 @@ mod pin_label_tests {
     }
 }
 
+/// Whether the drive is a Google Drive for desktop volume: it is listed with the cloud places, not with the drives.
+pub fn is_google_drive(d: &Drive) -> bool {
+    d.kind != DriveKind::Network && is_google_drive_label(&d.label)
+}
+
+/// A volume name of Google Drive for desktop: "Google Drive", with the account before it when there are several, or the
+/// name a translated client gives it ("Google ドライブ").
+fn is_google_drive_label(label: &str) -> bool {
+    let l = label.to_lowercase();
+    l.contains("google drive") || l.contains("google ドライブ")
+}
+
+/// What a Google Drive volume is called among the cloud places: its volume's name and its letter, which tells two accounts apart.
+fn google_drive_title(label: &str, letter: char) -> String {
+    format!("{} ({letter}:)", label.trim())
+}
+
+#[cfg(test)]
+mod google_drive_tests {
+    #[test]
+    fn a_google_drive_volume_is_known_by_its_name_in_any_language() {
+        assert!(super::is_google_drive_label("Google Drive"));
+        assert!(super::is_google_drive_label("name@example.com - Google Drive"));
+        assert!(super::is_google_drive_label("Google ドライブ"));
+        assert!(!super::is_google_drive_label("HDD"));
+        assert!(!super::is_google_drive_label(""));
+        assert!(!super::is_google_drive_label("Google"));
+    }
+
+    #[test]
+    fn two_accounts_are_told_apart_by_their_letters() {
+        assert_eq!(super::google_drive_title("Google Drive", 'G'), "Google Drive (G:)");
+        assert_eq!(super::google_drive_title("Google Drive", 'H'), "Google Drive (H:)");
+    }
+}
+
 pub fn drive_name(d: &Drive) -> String {
     if d.label.is_empty() {
         let kind = match d.kind {
@@ -357,8 +393,18 @@ fn load_cloud_and_wsl() -> Vec<Pinned> {
             }
         }
     }
-    for letter in ['G', 'H'] {
-        add("Google Drive".into(), PathBuf::from(format!("{letter}:\\My Drive")), L::Cloud);
+    // Google Drive for desktop is a virtual disk that Windows calls a fixed one, and it registers no sync root. It is known by its
+    // volume's name, whatever its letter and whatever the language of the folders in it ("My Drive" is "マイドライブ" on a Japanese
+    // system, where the two fixed paths below found nothing). The drive's root is listed, so the shared drives are reached too.
+    let google: Vec<Drive> = rf_win::drives::visible_drives().into_iter().filter(is_google_drive).collect();
+    for d in &google {
+        add(google_drive_title(&d.label, d.letter), d.root.clone(), L::Cloud);
+    }
+    // (a volume named otherwise: the two letters and the English folder name, as before)
+    if google.is_empty() {
+        for letter in ['G', 'H'] {
+            add("Google Drive".into(), PathBuf::from(format!("{letter}:\\My Drive")), L::Cloud);
+        }
     }
     // every other sync root Windows knows (issue 141: Proton Drive, pCloud, Nextcloud, Box, MEGA ...), as Explorer lists them; one
     // that is already in the list above (OneDrive) stays as it is

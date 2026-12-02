@@ -4977,7 +4977,11 @@ impl Workspace {
         let hidden = cx.global::<crate::settings::Settings>().sidebar_hidden.clone();
         let shown = |k: &str| !hidden.iter().any(|h| h == k);
         // (with the folder tree on, the drives are the tree's roots: the user found the second list of them needless)
-        let drives = if shown("drives") && !self.shows_tree(rail) { drives } else { Vec::new() };
+        let mut drives = if shown("drives") && !self.shows_tree(rail) { drives } else { Vec::new() };
+        // a Google Drive volume stands with the cloud places, not here too (it stays here when that section is hidden)
+        if shown("cloud") {
+            drives.retain(|d| !places::is_google_drive(d));
+        }
         shown_elsewhere |= drives.iter().any(|d| cur == Location::Path(d.root.clone()));
         col = self.append_tree(col, &cur, shown_elsewhere, rail, p, cx);
         // the user's own places of the Drives section, after the drives (issue 408)
