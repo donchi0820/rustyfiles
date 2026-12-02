@@ -381,6 +381,15 @@ pub struct Metrics {
 }
 
 pub fn metrics(liquid: bool) -> Metrics {
+    // Settings › "Compact menus", at the size of Windows' own: its classic menu's rows are 22 px apart at 100 % with 12 px text; ours
+    // keep 2 px more for their rounded highlight
+    if crate::settings::compact_menus() {
+        return if liquid {
+            Metrics { row_h: 26.0, hl_h: 22.0, pad_x: 6.0, pad_y: 4.0, sep_h: 7.0, sep_inset: 8.0 }
+        } else {
+            Metrics { row_h: 24.0, hl_h: 0.0, pad_x: 4.0, pad_y: 4.0, sep_h: 7.0, sep_inset: 0.0 }
+        };
+    }
     if liquid {
         Metrics { row_h: 34.0, hl_h: 29.0, pad_x: 8.0, pad_y: 6.0, sep_h: 9.0, sep_inset: 10.0 }
     } else {

@@ -68,15 +68,26 @@ fn folder(path: &Path) -> anyhow::Result<IShellFolder> {
 }
 
 fn menu_for_items(owner: HWND, items: &[PathBuf]) -> anyhow::Result<IContextMenu> {
+    ui_object_for_items(owner, items)
+}
+
+/// The shell's object (`IContextMenu`, `IDataObject`, …) for `items`. Items of one folder go through that folder, with their own
+/// names. Items of several folders (search and tag results) go through the desktop folder with their full ID lists, as File
+/// Explorer's own search results do: through the first item's folder, each was taken by its NAME there, so two files of the same
+/// name in two folders became that folder's one file twice, and the others were left out (issue 743: a PDF merge given two same-named
+/// PDFs from two folders got only one).
+fn ui_object_for_items<T: Interface>(owner: HWND, items: &[PathBuf]) -> anyhow::Result<T> {
     anyhow::ensure!(!items.is_empty(), "no items");
     let parent = items[0].parent().ok_or_else(|| anyhow::anyhow!("no parent"))?;
-    // Child pidls are resolved relative to ONE folder: items from other folders (search/tag
-    // results) would silently map to the wrong files, so leave them out.
-    let items: Vec<&PathBuf> = items.iter().filter(|p| p.parent() == Some(parent)).collect();
-    let sf = folder(parent)?;
     let abs: Vec<Pidl> = items.iter().map(|p| parse(p)).collect::<anyhow::Result<_>>()?;
-    let children: Vec<*const ITEMIDLIST> = abs.iter().map(|p| unsafe { ILFindLastID(p.0) as *const _ }).collect();
-    Ok(unsafe { sf.GetUIObjectOf(owner, &children, None)? })
+    if items.iter().all(|p| p.parent() == Some(parent)) {
+        let sf = folder(parent)?;
+        let children: Vec<*const ITEMIDLIST> = abs.iter().map(|p| unsafe { ILFindLastID(p.0) as *const _ }).collect();
+        return Ok(unsafe { sf.GetUIObjectOf(owner, &children, None)? });
+    }
+    let desktop = unsafe { windows::Win32::UI::Shell::SHGetDesktopFolder()? };
+    let full: Vec<*const ITEMIDLIST> = abs.iter().map(|p| p.0 as *const _).collect();
+    Ok(unsafe { desktop.GetUIObjectOf(owner, &full, None)? })
 }
 
 /// Bound through the item's real parent in the shell namespace, so drive roots (`C:\`,
@@ -172,7 +183,13 @@ pub struct ShellItem {
     pub enabled: bool,
     pub separator: bool,
     pub children: Vec<ShellItem>,
+    /// A submenu [`build_deferring`] left unfilled (the shell fills it when it opens, and that is slow: "Open with" took 70–210 ms):
+    /// its items come from [`fill_deferred`] under this number.
+    pub deferred: Option<u8>,
 }
+
+/// At most this many submenus are left for later in one menu; any more are filled at once, as before.
+pub const MAX_DEFERRED: usize = 4;
 
 struct Session {
     id: u64,
@@ -180,6 +197,8 @@ struct Session {
     /// The folder a command runs in (see [`working_dir`]).
     dir: Option<PathBuf>,
     hmenu: windows::Win32::UI::WindowsAndMessaging::HMENU,
+    /// The submenus left unfilled, in [`ShellItem::deferred`]'s order: their position in the top level and their menu.
+    deferred: Vec<(u32, windows::Win32::UI::WindowsAndMessaging::HMENU)>,
 }
 
 impl Drop for Session {
@@ -191,8 +210,29 @@ impl Drop for Session {
 }
 
 thread_local! {
-    /// The one live shell menu (kept until invoked, released, or replaced by the next one).
-    static SESSION: std::cell::RefCell<Option<Session>> = const { std::cell::RefCell::new(None) };
+    /// The live shell menus, newest last (each kept until invoked or released; the oldest goes when there are more than
+    /// `MAX_SESSIONS`). More than one: a menu built ahead of a right click (rustyfiles prepares one while the pointer rests on a file)
+    /// must not be thrown away by the next one built.
+    static SESSIONS: std::cell::RefCell<Vec<Session>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+const MAX_SESSIONS: usize = 4;
+
+fn keep_session(s: Session) {
+    SESSIONS.with(|v| {
+        let mut v = v.borrow_mut();
+        v.push(s);
+        while v.len() > MAX_SESSIONS {
+            v.remove(0);
+        }
+    });
+}
+
+fn take_session(id: u64) -> Option<Session> {
+    SESSIONS.with(|v| {
+        let mut v = v.borrow_mut();
+        let i = v.iter().position(|s| s.id == id)?;
+        Some(v.remove(i))
+    })
 }
 static NEXT_SESSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
@@ -220,6 +260,66 @@ fn context_menu_for(owner: HWND, target: &ShellTarget) -> anyhow::Result<(IConte
 /// [`invoke`]. Submenus that fill themselves on demand (Send to, Open with…) are initialised
 /// here. Call on the shell STA thread.
 pub fn build(owner: HWND, target: &ShellTarget, extended: bool) -> anyhow::Result<(u64, Vec<ShellItem>)> {
+    build_ex(owner, target, extended, false)
+}
+
+/// [`build`], leaving for later the first-level submenus the shell fills only when they open ("Open with", "Cast to device"): they
+/// come back with [`ShellItem::deferred`] set and no items, and [`fill_deferred`] fills them. Call on the shell STA thread.
+pub fn build_deferring(owner: HWND, target: &ShellTarget) -> anyhow::Result<(u64, Vec<ShellItem>)> {
+    build_ex(owner, target, false, true)
+}
+
+/// Fills the submenus [`build_deferring`] left for later in session `session`: (their [`ShellItem::deferred`] number, their
+/// items). Call on the shell STA thread, after `build_deferring`.
+pub fn fill_deferred(session: u64) -> anyhow::Result<Vec<(u8, Vec<ShellItem>)>> {
+    SESSIONS.with(|v| {
+        let v = v.borrow();
+        let s = v.iter().find(|s| s.id == session).ok_or_else(|| anyhow::anyhow!("menu session expired"))?;
+        let cm3: Option<IContextMenu3> = s.cm.cast().ok();
+        let cm2: Option<IContextMenu2> = s.cm.cast().ok();
+        let mut out = Vec::new();
+        for (k, &(pos, sub)) in s.deferred.iter().enumerate() {
+            unsafe {
+                init_submenu(cm3.as_ref(), cm2.as_ref(), sub, pos);
+                let mut children = read_menu(&s.cm, cm3.as_ref(), cm2.as_ref(), sub, 1, None);
+                trim_separators(&mut children);
+                out.push((k as u8, children));
+            }
+        }
+        // a submenu filled now may have loaded handlers of its own: kept loaded as well (issue 605)
+        crate::extpin::pin_loaded();
+        Ok(out)
+    })
+}
+
+/// Lets a submenu that fills itself when it opens (Send to, Open with…) do so.
+unsafe fn init_submenu(
+    cm3: Option<&IContextMenu3>,
+    cm2: Option<&IContextMenu2>,
+    sub: windows::Win32::UI::WindowsAndMessaging::HMENU,
+    pos: u32,
+) {
+    let (wp, lp) = (WPARAM(sub.0 as usize), LPARAM(pos as isize));
+    unsafe {
+        if let Some(c3) = cm3 {
+            let mut res = LRESULT(0);
+            let _ = c3.HandleMenuMsg2(WM_INITMENUPOPUP, wp, lp, Some(&mut res));
+        } else if let Some(c2) = cm2 {
+            let _ = c2.HandleMenuMsg(WM_INITMENUPOPUP, wp, lp);
+        }
+    }
+}
+
+fn trim_separators(items: &mut Vec<ShellItem>) {
+    while items.first().is_some_and(|c| c.separator) {
+        items.remove(0);
+    }
+    while items.last().is_some_and(|c| c.separator) {
+        items.pop();
+    }
+}
+
+fn build_ex(owner: HWND, target: &ShellTarget, extended: bool, defer: bool) -> anyhow::Result<(u64, Vec<ShellItem>)> {
     let (cm, can_rename) = context_menu_for(owner, target)?;
     unsafe {
         let hmenu = CreatePopupMenu()?;
@@ -236,11 +336,12 @@ pub fn build(owner: HWND, target: &ShellTarget, extended: bool) -> anyhow::Resul
         }
         let cm3: Option<IContextMenu3> = cm.cast().ok();
         let cm2: Option<IContextMenu2> = cm.cast().ok();
-        let items = read_menu(&cm, cm3.as_ref(), cm2.as_ref(), hmenu, 0);
+        let mut deferred = Vec::new();
+        let items = read_menu(&cm, cm3.as_ref(), cm2.as_ref(), hmenu, 0, defer.then_some(&mut deferred));
         // the handlers are loaded now: keep them loaded (a handler unloaded under its own objects ends the process, issue 605)
         crate::extpin::pin_loaded();
         let id = NEXT_SESSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        SESSION.with(|s| *s.borrow_mut() = Some(Session { id, cm, dir: working_dir(target), hmenu }));
+        keep_session(Session { id, cm, dir: working_dir(target), hmenu, deferred });
         Ok((id, items))
     }
 }
@@ -248,8 +349,7 @@ pub fn build(owner: HWND, target: &ShellTarget, extended: bool) -> anyhow::Resul
 /// Runs command `id` of session `session` (from [`build`]). `screen` is where the menu was
 /// opened (some handlers place their UI there). Call on the shell STA thread.
 pub fn invoke(owner: HWND, session: u64, id: u32, screen: (i32, i32)) -> anyhow::Result<MenuOutcome> {
-    let s = SESSION.with(|s| s.borrow_mut().take());
-    let Some(s) = s.filter(|s| s.id == session) else {
+    let Some(s) = take_session(session) else {
         anyhow::bail!("menu session expired");
     };
     let r = invoke_offset(owner, &s.cm, s.dir.as_deref(), id - 1, screen);
@@ -258,14 +358,9 @@ pub fn invoke(owner: HWND, session: u64, id: u32, screen: (i32, i32)) -> anyhow:
     r
 }
 
-/// Drops the live session if it is `session` (menu closed without choosing a shell command).
+/// Drops the live session `session` (menu closed without choosing a shell command).
 pub fn release(session: u64) {
-    SESSION.with(|s| {
-        let mut s = s.borrow_mut();
-        if s.as_ref().is_some_and(|x| x.id == session) {
-            *s = None;
-        }
-    });
+    drop(take_session(session));
 }
 
 /// Invokes a canonical verb ("properties", "Windows.ModernShare", "openas"…) on `target`
@@ -375,6 +470,8 @@ unsafe fn read_menu(
     cm2: Option<&IContextMenu2>,
     hmenu: windows::Win32::UI::WindowsAndMessaging::HMENU,
     depth: u32,
+    // (the top level only) where to leave for later the submenus the shell fills when they open: see `build_deferring`
+    mut defer: Option<&mut Vec<(u32, windows::Win32::UI::WindowsAndMessaging::HMENU)>>,
 ) -> Vec<ShellItem> {
     use windows::Win32::UI::WindowsAndMessaging::{
         GetMenuItemCount, GetMenuItemInfoW, MENUITEMINFOW, MFS_DISABLED, MFT_OWNERDRAW, MFT_SEPARATOR, MIIM_BITMAP,
@@ -406,6 +503,7 @@ unsafe fn read_menu(
                 enabled: false,
                 separator: true,
                 children: Vec::new(),
+                deferred: None,
             });
             continue;
         }
@@ -419,24 +517,34 @@ unsafe fn read_menu(
             if depth >= 3 {
                 continue;
             }
+            // A submenu the shell fills only when it opens holds, until then, one item that repeats its own name ("Open with",
+            // "Cast to device"). Filling it is what is slow: left for later (`fill_deferred`).
+            if let Some(list) = defer.as_deref_mut()
+                && list.len() < MAX_DEFERRED
+                && unsafe { is_placeholder_submenu(mii.hSubMenu, &raw) }
+            {
+                let k = list.len() as u8;
+                list.push((i as u32, mii.hSubMenu));
+                let verb = if (1..=0x7FFF).contains(&mii.wID) { verb_of(cm, (mii.wID - 1) as usize) } else { String::new() };
+                out.push(ShellItem {
+                    id: 0,
+                    label,
+                    hint,
+                    mnemonic,
+                    verb,
+                    icon: unsafe { item_icon(&mii) },
+                    enabled: !mii.fState.contains(MFS_DISABLED),
+                    separator: false,
+                    children: Vec::new(),
+                    deferred: Some(k),
+                });
+                continue;
+            }
             // let lazily filled submenus (Send to, Open with…) populate themselves
-            let (wp, lp) = (WPARAM(mii.hSubMenu.0 as usize), LPARAM(i as isize));
-            unsafe {
-                if let Some(c3) = cm3 {
-                    let mut res = LRESULT(0);
-                    let _ = c3.HandleMenuMsg2(WM_INITMENUPOPUP, wp, lp, Some(&mut res));
-                } else if let Some(c2) = cm2 {
-                    let _ = c2.HandleMenuMsg(WM_INITMENUPOPUP, wp, lp);
-                }
-            }
-            children = unsafe { read_menu(cm, cm3, cm2, mii.hSubMenu, depth + 1) };
+            unsafe { init_submenu(cm3, cm2, mii.hSubMenu, i as u32) };
+            children = unsafe { read_menu(cm, cm3, cm2, mii.hSubMenu, depth + 1, None) };
             // trim separators at the ends / empty submenus
-            while children.first().is_some_and(|c| c.separator) {
-                children.remove(0);
-            }
-            while children.last().is_some_and(|c| c.separator) {
-                children.pop();
-            }
+            trim_separators(&mut children);
             if children.is_empty() {
                 continue;
             }
@@ -456,9 +564,34 @@ unsafe fn read_menu(
             enabled: !mii.fState.contains(MFS_DISABLED),
             separator: false,
             children,
+            deferred: None,
         });
     }
     out
+}
+
+/// Whether `sub`, not yet opened, holds only the one item the shell puts in a submenu it fills when it opens: an item with the
+/// submenu's own name (`parent_raw`, the parent item's text as the menu has it).
+unsafe fn is_placeholder_submenu(sub: windows::Win32::UI::WindowsAndMessaging::HMENU, parent_raw: &str) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetMenuItemCount, GetMenuItemInfoW, MENUITEMINFOW, MIIM_STRING};
+    unsafe {
+        if GetMenuItemCount(Some(sub)) != 1 {
+            return false;
+        }
+        let mut buf = [0u16; 512];
+        let mut mii = MENUITEMINFOW {
+            cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32,
+            fMask: MIIM_STRING,
+            dwTypeData: windows::core::PWSTR(buf.as_mut_ptr()),
+            cch: (buf.len() - 1) as u32,
+            ..Default::default()
+        };
+        if GetMenuItemInfoW(sub, 0, true, &mut mii).is_err() {
+            return false;
+        }
+        let text = String::from_utf16_lossy(&buf[..(mii.cch as usize).min(buf.len())]);
+        !text.is_empty() && text == parent_raw
+    }
 }
 
 /// An item's picture: its item bitmap, or else the check-mark bitmap that some handlers
@@ -887,3 +1020,39 @@ mod tests {
         dump(&bg.unwrap(), 0);
     }
 }
+
+#[cfg(test)]
+mod items_of_several_folders {
+    /// Issue 743: two files of the same name in two folders reach the shell as two files, each with its own folder.
+    #[test]
+    fn same_names_in_two_folders_stay_two_files() {
+        use windows::Win32::System::Com::{DVASPECT_CONTENT, FORMATETC, IDataObject, TYMED_HGLOBAL};
+        use windows::Win32::System::Ole::{CF_HDROP, ReleaseStgMedium};
+        use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
+        crate::shell::ensure_com();
+        let root = std::env::temp_dir().join(format!("rf-743-{}", std::process::id()));
+        let (a, b) = (root.join("test1").join("same.pdf"), root.join("test2").join("same.pdf"));
+        for p in [&a, &b] {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"x").unwrap();
+        }
+        let obj: IDataObject = super::ui_object_for_items(windows::Win32::Foundation::HWND::default(), &[a.clone(), b.clone()]).unwrap();
+        let fmt = FORMATETC { cfFormat: CF_HDROP.0, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 };
+        let mut medium = unsafe { obj.GetData(&fmt) }.unwrap();
+        let drop = HDROP(unsafe { medium.u.hGlobal.0 });
+        let n = unsafe { DragQueryFileW(drop, u32::MAX, None) };
+        let mut got = Vec::new();
+        for i in 0..n {
+            let mut buf = [0u16; 520];
+            let len = unsafe { DragQueryFileW(drop, i, Some(&mut buf)) } as usize;
+            got.push(std::path::PathBuf::from(String::from_utf16_lossy(&buf[..len])));
+        }
+        unsafe { ReleaseStgMedium(&mut medium) };
+        // (each side in its full long form: the temp folder can come as an 8.3 short path, `RUNNER~1`, on one side and long on the other)
+        let canon = |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()).to_string_lossy().to_lowercase();
+        let (got, want): (Vec<String>, Vec<String>) = (got.iter().map(|p| canon(p)).collect(), vec![canon(&a), canon(&b)]);
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(got, want);
+    }
+}
+

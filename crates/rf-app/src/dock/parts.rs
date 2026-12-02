@@ -152,7 +152,7 @@ pub fn held_off_line(s: &Settings) -> Option<String> {
 // ---------------------------------------------------------------- the texts of the one switch
 
 pub fn switch_title() -> &'static str {
-    t!("rustyfiles Dock'unu kullan (deneysel)")
+    t!("rustyfiles Dock'unu kullan")
 }
 
 /// What the one switch does, one short line each (the Settings search reads it, so the old names are in it: masaüstü, görev çubuğu,
@@ -479,7 +479,6 @@ mod tests {
             for word in ["masaüstü", "görev çubuğu", "tepsi", "Windows tuşu", "Alt+Tab", "Başlat", "arama", "denetim merkezi"] {
                 assert!(hay.contains(&rf_core::entry::fold_case(word)), "the one switch's texts do not contain `{word}`");
             }
-            assert!(switch_title().contains("(deneysel)"));
             assert!(switch_description().lines().count() >= 4 && switch_description().lines().all(|l| l.chars().count() < 110), "a few short lines");
         });
     }

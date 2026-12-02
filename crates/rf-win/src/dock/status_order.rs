@@ -6,8 +6,7 @@
 //! island's, so their order and their presence are two settings: `dock_status_order` and `dock_status_hidden`, lists of the keys
 //! below. (The input language joined them with issue 21: `rf_win::inputlang`.)
 //!
-//! TWO WAYS TO CHANGE THE ORDER: the arrows of the list in Settings ([`moved`]), and a drag of the button itself on the island (the
-//! user: "sıra değiştirme drag drop ile de olsun"), as the programs' tray icons beside them are dragged: [`drop_index`] says where the
+//! TWO WAYS TO CHANGE THE ORDER: the arrows of the list in Settings ([`moved`]), and a drag of the button itself on the island, as the programs' tray icons beside them are dragged: [`drop_index`] says where the
 //! pointer would put the button, [`dropped`] the order that results.
 //!
 //! A LIST FROM ANOTHER VERSION must not lose a button: a key the list does not name follows the named ones in the usual order, a key

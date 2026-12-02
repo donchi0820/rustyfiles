@@ -212,7 +212,7 @@ const OVERLAP: Duration = Duration::from_millis(70);
 /// After the selection moved to another entry the lens is on its way there for about this long. If the entry's place changes meanwhile
 /// (a new tab is still growing to its width while the lens slides to it, the tabs beside a closed one are closing up), that is part of
 /// the same glide: the lens is given the new place to go to and keeps sliding. Without this the growing tab counted as "moving", the
-/// lens was taken off in mid-slide and came back with a jump once the tab stood still (the user: opening a tab breaks the animation).
+/// lens was taken off in mid-slide and came back with a jump once the tab stood still (opening a tab broke the animation).
 const GLIDE: Duration = Duration::from_millis(450);
 
 /// Where a slot's row was at its last paint, and when it last moved.

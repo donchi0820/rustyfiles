@@ -889,7 +889,7 @@ impl StartView {
     /// What is started from the panel may take the foreground, whichever process ends up showing its window. Called on the user's
     /// click or Enter, while the panel is the window in front (only then may this process give the right away).
     ///
-    /// WHY (the user, 2026-11-14: "başlattan bir uygulamayı açınca mesela tam ekran chrome açıksa onun arkasında açılıyor sanki").
+    /// WHY (an app started from Start opened behind a full-screen window).
     /// An entry of "All apps" is started by the shell's "open" of its AppsFolder item, and that verb is carried out by Explorer, not
     /// by this process (with no Explorer running it answers "class not registered": `rf_win::apps::launch`). So the program is a child
     /// of Explorer, which is not the process in front, and Windows' foreground lock applies to it: when the panel goes, the window
@@ -1199,6 +1199,11 @@ impl StartView {
                                 log::warn!("start: a settings page could not be opened");
                             }
                         });
+                        self.finish(cx);
+                    }
+                    // (the quick search's alone: the Start panel's results have no calculations)
+                    (Target::Calc { result }, _) => {
+                        cx.write_to_clipboard(ClipboardItem::new_string(result.clone()));
                         self.finish(cx);
                     }
                 }
@@ -1800,6 +1805,7 @@ impl StartView {
                         Target::Url { .. } => Icon::new(L::Globe).size(px(20.)).text_color(secondary).into_any_element(),
                         Target::Web { .. } => Icon::new(L::Search).size(px(20.)).text_color(secondary).into_any_element(),
                         Target::Setting { .. } => Icon::new(L::Settings).size(px(20.)).text_color(secondary).into_any_element(),
+                        Target::Calc { .. } => Icon::new(L::Copy).size(px(20.)).text_color(secondary).into_any_element(),
                     };
                     (title, item.detail.clone(), icon)
                 }

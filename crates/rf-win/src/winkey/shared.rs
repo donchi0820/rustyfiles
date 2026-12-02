@@ -246,8 +246,7 @@ impl Shared {
 
     /// True when the SWITCHER's part must pass every key: [`stale`](Self::stale), or a full-screen program is in front (a game keeps
     /// Windows' own Alt+Tab, which knows how to take it out of full screen). The Windows key does NOT stand down for a full-screen
-    /// program: the user who chose our Start means it in a game too ("oyundayken windows tuşuna basınca hala normal başlat açılıyor
-    /// bizimki değil"), and the dock brings its Start panel up over the program (`dock::host::peek_over_fullscreen`).
+    /// program: the user who chose our Start means it in a game too, and the dock brings its Start panel up over the program (`dock::host::peek_over_fullscreen`).
     pub fn standing_down(&self) -> bool {
         self.fullscreen.load(Ordering::Relaxed) || self.stale()
     }

@@ -2,7 +2,7 @@
 //!
 //! WHY IT IS HERE. The band lives in EXPLORER: `ABM_NEW`, `ABM_QUERYPOS` and `ABM_SETPOS` are messages to Explorer's taskbar window,
 //! and the work area that maximised windows stop at is computed there. Two things go wrong when Explorer goes away and comes back
-//! (seen on the user's PC, 2026-11-12: the work area was 2560x1314 with the taskbar and our band, 2560x1392 after the restart, and
+//! (seen on a real PC: the work area was 2560x1314 with the taskbar and our band, 2560x1392 after the restart, and
 //! maximised windows went under the dock):
 //!
 //! 1. The new Explorer has forgotten every toolbar. It announces itself with the broadcast message `TaskbarCreated`; [`Band::announced`]

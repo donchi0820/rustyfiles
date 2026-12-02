@@ -74,6 +74,11 @@ pub const ARG: &str = "--open-with-folder";
 /// made it is gone, Photos lists the folder itself, and all the pictures are there (three of three, from a probe that ended 0.1 s
 /// after the launch). Explorer's own process lets Photos in; ours does not, and opening COM's door for every packaged app in the
 /// whole file manager is a bigger change than this. So a copy of the program is started for the launch and ends after it.
+///
+/// THE PRICE (Discord, 2026-11-30; measured 2026-12-02 with `examples/photos_motw.rs`): a picture with a mark of the web (downloaded)
+/// makes Photos ask "Is this file from a trusted source?" when the process that launched it has already ended (up to ~300 ms after
+/// the launch); alive at 500 ms it does not ask, but then the strip has the one picture again. No wait gives both, and letting
+/// packaged apps call the helper (`CoInitializeSecurity`) does not make the query readable. Open with › Photos does not ask.
 pub fn launch(path: &Path, property: &str, ascending: bool) -> anyhow::Result<()> {
     use std::os::windows::process::CommandExt;
     let exe = std::env::current_exe()?;

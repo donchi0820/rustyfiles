@@ -188,7 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Remembers the windows and their tabs (for "Continue where you left off"); a window that
     /// closes while others stay leaves the session.
     func saveSession() {
-        // development copies (RF_NOFERRY) leave the owner's session alone
+        // development copies (RF_NOFERRY) leave the real session alone
         guard !restoring, ProcessInfo.processInfo.environment["RF_NOFERRY"] == nil else { return }
         Sessions.save(controllers.map { Sessions.Window(tabs: $0.tabAddresses, active: $0.activeTab) })
     }

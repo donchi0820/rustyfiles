@@ -1,19 +1,19 @@
 //! Windows' notification banners sit right above the dock, not a hand's width above it.
 //!
-//! WHY (the owner, with a screenshot of a WhatsApp banner: "bildirimler böyle yukarıda geliyor neden?"). Windows places its banner
+//! WHY: Windows places its banner
 //! (ShellExperienceHost's window of class `Windows.UI.Core.CoreWindow`, "New notification") above ITS taskbar, with a margin of its
-//! own: measured on the owner's PC, the window's bottom edge stood 56 px above the work area's (the taskbar's place, which the dock
+//! own: measured on a real PC, the window's bottom edge stood 56 px above the work area's (the taskbar's place, which the dock
 //! takes), so the banner floated 71 px over the dock. Windows has no setting for it.
 //!
 //! WHAT IS DONE. While the dock runs, a WinEvent hook hears a window of that class being shown or moved. A banner (no wider than
 //! `MAX_W`, no taller than `MAX_H`: the notification centre and the calendar are bigger) whose bottom edge is a little above the
 //! work area's bottom (between 1 and `MAX_LIFT` px) is moved down to it with `SetWindowPos`, without size, order or activation
 //! changes. Its window carries a transparent shadow margin, so the banner then stands about 15 px above the dock, as on Windows' own
-//! taskbar. Tried by hand on the owner's PC with a test banner: moved by 56 px, it stood just above the dock. Nothing is done while
+//! taskbar. Tried by hand with a test banner: moved by 56 px, it stood just above the dock. Nothing is done while
 //! the work area is the whole screen (the dock reserves no space: the banner would cover it).
 //!
-//! A BANNER THAT HANGS BELOW (the owner, 2026-11-26, with a picture of an Adobe Creative Cloud banner whose top stood 9 px above the
-//! dock's band and whose rest was under the dock and off the screen: "bildirim alta gitmiş"). The banner's window opens as a sliver
+//! A BANNER THAT HANGS BELOW (an Adobe Creative Cloud banner whose top stood 9 px above the
+//! dock's band and whose rest was under the dock and off the screen). The banner's window opens as a sliver
 //! and grows downward to its height. Moved while it was a sliver, its bottom was put on the work area's bottom, and what it grew
 //! by afterwards hung below: the rule only ever moved a banner DOWN. Now a window lower than `MIN_H` is left alone (it is still
 //! opening), and a banner whose bottom is below the work area's while its top is above it is moved UP to stand on it.
@@ -131,7 +131,7 @@ mod tests {
 
     #[test]
     fn a_banner_above_the_reserved_band_comes_down_to_it() {
-        // measured on the owner's PC: the banner's window 2164,1184 - 2560,1336, the work area ending at 1392 on a 1440 screen
+        // measured on a real PC: the banner's window 2164,1184 - 2560,1336, the work area ending at 1392 on a 1440 screen
         assert_eq!(lift_for(r(2164, 1184, 2560, 1336), 1392, 1440), 56);
         assert_eq!(lift_for(r(2164, 1240, 2560, 1392), 1392, 1440), 0, "already in place: its own move is not moved again");
         assert_eq!(lift_for(r(2164, 1184, 2560, 1336), 1440, 1440), 0, "no reserved band: the banner would cover the dock");
@@ -139,7 +139,7 @@ mod tests {
         assert_eq!(lift_for(r(2164, 600, 2560, 900), 1392, 1440), 0, "far above: not a banner Windows put there");
     }
 
-    /// The owner's picture, 2026-11-26: the banner's top 9 px above the dock's band, the rest under the dock and off the screen.
+    /// A real banner: the banner's top 9 px above the dock's band, the rest under the dock and off the screen.
     #[test]
     fn a_banner_that_hangs_below_the_work_area_comes_up_to_it() {
         // its window while it opens: a sliver, which is not moved (moving it is what left the grown banner hanging)

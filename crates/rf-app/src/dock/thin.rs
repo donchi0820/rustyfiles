@@ -28,8 +28,8 @@
 //!
 //! WHAT IT DOES. The island's window never changes (it was always big enough for the full glass and the icons that grow out of it); only
 //! the glass inside it and the icons do, in the frames the magnification already draws (`host::set_middle_frame` sends the glass and the
-//! pointer region), so the growth costs what a pointer move over the dock costs and nothing moves under the user's hand: the icons keep
-//! their centres, the glass keeps its bottom edge and its width. The band is another matter: it follows the setting alone
+//! pointer region), so the growth costs what a pointer move over the dock costs. The icons reflow around the island's centre and the
+//! glass keeps its bottom edge while its width follows the row. The band follows the setting alone
 //! (`rf_win::dock::thin::BandRule`).
 
 use std::sync::Mutex;
@@ -40,7 +40,6 @@ use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui_kit::*;
 use rf_win::dock::hover::Slot;
-use rf_win::dock::layout::MIDDLE_HEIGHT;
 use rf_win::dock::magnify::{Frame, Presence};
 use rf_win::dock::thin::{Model, Squeeze, Zone};
 use rf_win::dock::zoomwatch::{self, ZoomWatch};
@@ -155,30 +154,30 @@ pub fn band_is_thin_on(_mon: MonId, cx: &App) -> bool {
     }
 }
 
-/// The picture of a frame of the middle island at this squeeze: the glass lowers its top edge and keeps its bottom edge, the icons
-/// shrink around their own centres (so the island is as wide as it was and nothing beside it moves), the rest is
-/// `plan::picture`'s. At the full squeeze it IS `plan::picture`.
+/// The glass and icons contract together around the centre using the same squeeze as the height animation.
 pub fn picture(frame: &Frame, slots: &[Slot], margins: [f32; 4], baseline: f32, sq: &Squeeze) -> DockPicture {
-    let full = plan::picture(frame, slots, margins, baseline);
     if sq.is_full() {
-        return full;
+        return plan::picture(frame, slots, margins, baseline);
     }
-    let mt = margins[1];
-    let glass = [full.glass[0], mt + MIDDLE_HEIGHT - sq.glass_h, full.glass[2], sq.glass_h];
-    let items: Vec<(f32, f32)> = slots
-        .iter()
-        .zip(&full.items)
-        .map(|(s, &(x, w))| match s {
-            Slot::Icon => {
-                let w2 = w * sq.icon;
-                (x + (w - w2) / 2.0, w2)
-            }
-            Slot::Separator => (x, w),
-        })
-        .collect();
-    let bottom = mt + MIDDLE_HEIGHT - baseline;
-    let out_of_glass = slots.iter().zip(&items).filter(|(s, _)| **s == Slot::Icon).map(|(_, &(x, w))| [x, bottom - w, w, w]).filter(|b| b[1] < glass[1]).collect();
-    DockPicture { glass, items, out_of_glass }
+    let compact = sq.compact_frame(frame, slots);
+    let mut pic = plan::picture(&compact, slots, margins, baseline);
+    let bottom = pic.glass[1] + pic.glass[3];
+    pic.glass[1] = bottom - sq.glass_h;
+    pic.glass[3] = sq.glass_h;
+    let foot = bottom - baseline;
+    pic.out_of_glass = slots.iter().zip(&pic.items).filter(|(s, _)| **s == Slot::Icon).map(|(_, &(x, w))| [x, foot - w, w, w]).filter(|b| b[1] < pic.glass[1]).collect();
+    pic
+}
+
+/// Keep the hover-entry area in step with the compact row. The expanded hover area stays wide to prevent flicker during growth.
+pub fn set_entry_width(mon: MonId, width_px: f32, cx: &mut App) {
+    if !ENABLED.load(Ordering::Relaxed) {
+        return;
+    }
+    let Some(full) = host::visible_glass_rect_on(mon, Kind::Middle, cx) else { return };
+    if let Some(zone) = me(cx).and_then(|h| h.mon_mut(mon)).and_then(|m| m.zone.as_mut()) {
+        zone.set_entry_width(full, width_px.round() as i32);
+    }
 }
 
 /// The glass rectangle in device px for a squeeze that is not full: the bottom edge stays (`bottom_px`), the height is the thin one at
@@ -474,8 +473,8 @@ fn next_poll(near: bool) -> u64 {
 
 /// Something of the MIDDLE island is open: an app's menu, a hover preview, the island's own right-click menu. The panels of the side
 /// islands (the hidden tray icons, the control centre, the calendar, Start...) do not count: they grow out of their own island, and the
-/// thin middle island grew back to full size whenever one of them opened over a full-screen window (the user, 2026-11-29: the dock
-/// should not grow when the tray opens; that request was first read as the right island not growing).
+/// thin middle island grew back to full size whenever one of them opened over a full-screen window (the dock
+/// should not grow when the tray opens).
 fn open_anything(cx: &App) -> bool {
     super::app_menu::is_open(cx) || super::island_menu::is_open_on(host::Kind::Middle, cx) || super::hover_preview::is_shown(cx)
 }
@@ -568,100 +567,83 @@ mod tests {
     }
 
     #[test]
-    fn the_thin_picture_keeps_the_bottom_edge_the_width_and_every_icons_centre() {
+    fn the_thin_picture_keeps_the_bottom_edge_and_centre_and_closes_the_gaps() {
         let (slots, rest, width) = row();
         let margins = [44.0, 12.0, 44.0, 4.0];
         let frame = Frame::at_rest(&rest, width);
-        let full = plan::picture(&frame, &slots, margins, BASELINE);
+        let full = picture(&frame, &slots, margins, BASELINE, &Squeeze::FULL);
         let thin = picture(&frame, &slots, margins, BASELINE, &Squeeze::at(0.0));
-        // the glass: the same bottom edge, the same left edge and width, 48 high instead of 72
-        assert_eq!(thin.glass[0], full.glass[0]);
-        assert_eq!(thin.glass[2], full.glass[2]);
+        let removed = 4.0 * (ICON_REST - rf_win::dock::thin::THIN_ICON);
+        assert!((thin.glass[0] - full.glass[0] - removed / 2.0).abs() < 1e-4);
+        assert!((thin.glass[2] - (full.glass[2] - removed)).abs() < 1e-4);
         assert_eq!(thin.glass[1] + thin.glass[3], full.glass[1] + full.glass[3]);
         assert_eq!(thin.glass[3], 48.0);
-        for ((s, a), b) in slots.iter().zip(&full.items).zip(&thin.items) {
-            match s {
-                Slot::Icon => {
-                    assert!((a.0 + a.1 / 2.0 - (b.0 + b.1 / 2.0)).abs() < 1e-4, "the centre moved: {a:?} {b:?}");
-                    assert!((b.1 - rf_win::dock::thin::THIN_ICON).abs() < 1e-4, "an icon is THIN_ICON units thin");
-                }
-                Slot::Separator => assert_eq!(a, b),
-            }
+        for (slot, &(_, w)) in slots.iter().zip(&thin.items) {
+            let expected = if *slot == Slot::Icon { rf_win::dock::thin::THIN_ICON } else { layout::SEPARATOR_WIDTH };
+            assert!((w - expected).abs() < 1e-4);
         }
-        // nothing sticks out of the thin glass, and the icons stand inside it
+        for pair in thin.items.windows(2) {
+            assert!((pair[1].0 - (pair[0].0 + pair[0].1) - layout::ICON_GAP).abs() < 1e-4);
+        }
+        assert!((thin.items[0].0 - thin.glass[0] - layout::DOCK_PADDING).abs() < 1e-4);
+        let (last_x, last_w) = *thin.items.last().unwrap();
+        assert!((thin.glass[0] + thin.glass[2] - last_x - last_w - layout::DOCK_PADDING).abs() < 1e-4);
         assert!(thin.out_of_glass.is_empty());
-        let foot = thin.glass[1] + thin.glass[3] - BASELINE;
-        for (s, &(_, w)) in slots.iter().zip(&thin.items) {
-            if *s == Slot::Icon {
-                assert!(foot - w >= thin.glass[1], "the icon's top is inside the glass");
-            }
-        }
     }
 
     #[test]
-    fn a_point_on_a_thin_icon_stays_on_that_icon_all_through_the_growth() {
-        // "the icon the user aims at stays under the pointer": the icons grow about their own centres and up from the same foot, so
-        // every point of a thin icon is a point of the same icon at every moment of the growth, and at the end
+    fn the_compact_row_expands_smoothly_with_the_height_at_every_step() {
         let (slots, rest, width) = row();
         let margins = [44.0, 12.0, 44.0, 4.0];
         let frame = Frame::at_rest(&rest, width);
-        let rect = |sq: &Squeeze, ix: usize| {
-            let p = picture(&frame, &slots, margins, BASELINE, sq);
-            let (x, w) = p.items[ix];
-            let foot = margins[1] + layout::MIDDLE_HEIGHT - BASELINE;
-            (x, foot - w, x + w, foot)
-        };
-        for ix in [0usize, 1, 3, 4] {
-            let (l0, t0, r0, b0) = rect(&Squeeze::at(0.0), ix);
-            for k in 1..=20 {
-                let (l, t, r, b) = rect(&Squeeze::at(k as f32 / 20.0), ix);
-                assert!(l <= l0 + 1e-3 && t <= t0 + 1e-3 && r >= r0 - 1e-3 && (b - b0).abs() < 1e-3, "icon {ix} at step {k}: ({l},{t},{r},{b}) does not cover ({l0},{t0},{r0},{b0})");
+        let mut last_width = 0.0;
+        for step in 0..=100 {
+            let sq = Squeeze::at(step as f32 / 100.0);
+            let p = picture(&frame, &slots, margins, BASELINE, &sq);
+            assert!(p.glass[2] >= last_width - 1e-4);
+            assert!((p.glass[0] + p.glass[2] / 2.0 - (margins[0] + width / 2.0)).abs() < 1e-4);
+            assert!((p.glass[1] + p.glass[3] - (margins[1] + layout::MIDDLE_HEIGHT)).abs() < 1e-4);
+            for pair in p.items.windows(2) {
+                assert!((pair[1].0 - pair[0].0 - pair[0].1 - layout::ICON_GAP).abs() < 1e-3);
+            }
+            last_width = p.glass[2];
+        }
+        assert_eq!(last_width, width);
+    }
+
+    #[test]
+    fn compaction_preserves_fitted_gaps_and_padding_with_magnification() {
+        let (slots, _, natural_width) = row();
+        let margins = [44.0, 12.0, 44.0, 4.0];
+        for width in [natural_width, 160.0, 110.0] {
+            let rest = plan::rest_layout(&slots, width);
+            for step in 0..=20 {
+                let sq = Squeeze::at(step as f32 / 20.0);
+                let x = sq.rest_pointer_x(width * 0.7, width, &slots, &rest);
+                let frame = magnify::frame(&slots, &rest, width, x, sq.bell(1.0), magnify::Strength::Full, width + 40.0);
+                let full = plan::picture(&frame, &slots, margins, BASELINE);
+                let actual = picture(&frame, &slots, margins, BASELINE, &sq);
+                assert!((actual.glass[0] + actual.glass[2] / 2.0 - full.glass[0] - full.glass[2] / 2.0).abs() < 1e-3);
+                for (before, after) in full.items.windows(2).zip(actual.items.windows(2)) {
+                    let old_gap = before[1].0 - before[0].0 - before[0].1;
+                    let new_gap = after[1].0 - after[0].0 - after[0].1;
+                    assert!((old_gap - new_gap).abs() < 1e-3);
+                }
+                assert!(actual.glass[2] <= full.glass[2] + 1e-3);
             }
         }
     }
 
     #[test]
-    fn the_icon_under_the_pointer_does_not_move_sideways_while_the_dock_grows() {
-        // the pointer is over the third icon: its centre has the same x from the thin dock to the full one (the bell aside)
-        let (slots, rest, width) = row();
-        let margins = [44.0, 12.0, 44.0, 4.0];
-        let frame = Frame::at_rest(&rest, width);
-        let centre = |sq: &Squeeze| {
-            let p = picture(&frame, &slots, margins, BASELINE, sq);
-            p.items[3].0 + p.items[3].1 / 2.0
-        };
-        let at_thin = centre(&Squeeze::at(0.0));
-        for k in 0..=20 {
-            assert!((centre(&Squeeze::at(k as f32 / 20.0)) - at_thin).abs() < 1e-3, "step {k}");
-        }
-    }
-
-    #[test]
-    fn the_icon_the_pointer_aims_at_is_still_under_it_at_every_step_with_the_bell_coming_in() {
-        // The real growth: the squeeze AND the magnification's bell (`Squeeze::bell`) come in together, the glass widens around the
-        // island's centre and the icons beside the pointer swell. Whatever icon the pointer is over when the dock is thin is under it
-        // at every step to the full dock, wherever on the icon it is (the pointer's x is in the frame's coordinates).
-        let (slots, rest, width) = row();
-        let margins = [44.0, 12.0, 44.0, 4.0];
-        for ix in [0usize, 1, 3, 4] {
-            let (rx, rw) = rest[ix];
-            for frac in [0.1f32, 0.3, 0.5, 0.7, 0.9] {
-                let pointer = rx + rw * frac;
-                // (thin, the icon is 30/36 of its rest size around the same centre: the pointer is over it for frac within that)
-                let thin_w = rw * Squeeze::at(0.0).icon;
-                let thin_l = rx + (rw - thin_w) / 2.0;
-                if pointer < thin_l || pointer > thin_l + thin_w {
-                    continue;
-                }
-                for k in 0..=20 {
-                    let sq = Squeeze::at(k as f32 / 20.0);
-                    let frame = magnify::frame(&slots, &rest, width, pointer, sq.bell(1.0), magnify::Strength::Full, width + 80.0);
-                    let p = picture(&frame, &slots, margins, BASELINE, &sq);
-                    let (l, w) = (p.items[ix].0 - margins[0], p.items[ix].1);
-                    assert!(pointer >= l - 1e-3 && pointer <= l + w + 1e-3, "icon {ix}, pointer at {frac} of it, step {k}: the icon spans {l}..{} and the pointer is at {pointer}", l + w);
-                }
-            }
-        }
+    fn compact_zone_enters_only_under_the_visible_row_and_holds_the_full_row() {
+        let full = layout::Rect::new(100, 200, 600, 272);
+        let monitor = layout::Rect::new(0, 0, 800, 276);
+        let mut zone = rf_win::dock::thin::zone(full, layout::Rect::default(), layout::Rect::default(), monitor, 1.0);
+        zone.set_entry_width(full, 338);
+        assert_eq!((zone.enter.left, zone.enter.right), (181, 519));
+        assert!(zone.enters(350, 270));
+        assert!(!zone.enters(110, 270));
+        assert!(zone.contains(110, 270));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Minimized windows when no shell is there to hide them.
 //!
-//! WHAT WAS SEEN (the user's trial without Explorer): "küçülen uygulamalar sol altta küçük pencere olarak görünüyor". With no shell a
+//! WHAT WAS SEEN (a trial without Explorer): minimized windows showed as small windows at the bottom left. With no shell a
 //! minimized window is drawn by Windows itself as a small title bar at the bottom left of the screen. A shell prevents that by telling
 //! Windows to hide minimized windows. The documentation of `SystemParametersInfo` (`SPI_SETMINIMIZEDMETRICS`) and of `MINIMIZEDMETRICS`
 //! (`iArrange`): "ARW_HIDE: hide minimized windows by moving them off the visible area of the screen". The window stays minimized
@@ -234,10 +234,10 @@ pub fn is_shown_bar(iconic: bool, visible: bool, left: i32, top: i32) -> bool {
 
 /// Moves the minimized windows that are still drawn as small title bars to where Windows keeps hidden ones. WHY: `ARW_HIDE` only
 /// decides where a window goes when it is minimized; the ones minimized before it was set (Explorer just closed, or no host was
-/// running for a moment) stayed as bars at the bottom left of the screen (the user, 2026-11-23: "sol altta küçük pencereler var").
+/// running for a moment) stayed as bars at the bottom left of the screen.
 /// Only with no shell window and only while the metrics hide minimized windows: the same two looks the keeper takes. A window stays
 /// minimized and is restored as ever; only the place of its bar changes, to (-32000, -32000), where Windows itself puts every window
-/// minimized while the setting stands. The bar is moved with `SetWindowPos`. TRIED on the user's PC on 2026-11-23, on four bars:
+/// minimized while the setting stands. The bar is moved with `SetWindowPos`. TRIED on a real PC, on four bars:
 /// `SetWindowPlacement` with `WPF_SETMINPOSITION` at that place does NOT do it (Windows brings the place back onto the screen, and the
 /// four bars went from the bottom left to the top left corner); `SetWindowPos` moved each one off the screen and left it minimized.
 /// A window whose program does not answer is skipped. Returns how many are off the screen afterwards. Call it off the interface thread.

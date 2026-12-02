@@ -2,8 +2,7 @@
 //! result has and in which order, what a key combination means, how many lines of an app's jump list are shown. The drawing and the
 //! doing are the app's (`rf-app/src/dock/start_pane.rs`).
 //!
-//! WHY (the user, 2026-11-14: "başlatta bir uygulamaya tıklayınca mı ne sağ panel açılıyordu. dosya konumu yönetici olarak başlat
-//! kaldır filan. orayı biz de yapalım hatta zenginleştirelim. iyi bir ui ux ile"). Windows' own search shows such a pane for the best
+//! WHY: Windows' own search shows such a pane for the best
 //! match. Ours shows it for whichever result is selected, with the same actions and with more: the app's own jump list (its tasks and
 //! its recent documents), "open with" and "copy the path" for a file, where a file is and when it was changed.
 //!

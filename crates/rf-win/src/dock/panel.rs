@@ -123,8 +123,7 @@ pub const MENU_FRONT_GRACE_MS: u64 = 700;
 ///
 /// A menu closes when its window stops being the active one. That only happens to a window that WAS active. A menu whose window
 /// never got the foreground (another window took it at that very moment) is never deactivated: it stayed on the screen, over
-/// everything, until the program was closed (the user, 2026-11-15, with a picture of the desktop's menu over a terminal: "ekranda
-/// şöyle bir şey açık kapanmıyor"). So an open menu is also watched from outside: it goes when a mouse button goes down outside
+/// everything, until the program was closed. So an open menu is also watched from outside: it goes when a mouse button goes down outside
 /// its windows (`outside`: [`outside_click`] against every window of the menu), or when a window of ANOTHER program has been in
 /// front since it opened or for longer than the grace. `front_is_ours`: the window in front belongs to this process (the menu,
 /// its own window or another of ours: the usual way handles those).
@@ -150,7 +149,7 @@ pub enum HoldStep {
 
 /// The panel's hold for a program's own menu, one look at a time.
 ///
-/// WHY (the user: "sağ alt tepside bir ikona sağ tıklayınca ikon tepsisi kapanıyor"). A right click on an icon in the panel of hidden
+/// WHY: a right click on an icon in the panel of hidden
 /// tray icons asks the program for its menu. The program takes the foreground to show it (a menu needs that), and a panel closes when
 /// it loses the foreground; before that the panel even put itself away at once, like after any click. Either way the tray vanished
 /// under the pointer the moment the menu was asked for. Windows' own panel stays while the menu is up and goes with it.
@@ -161,8 +160,7 @@ pub enum HoldStep {
 /// ends when another window takes the foreground.
 ///
 /// `moved_to_menu`: the foreground has gone from the held window to ANOTHER window, and that window is one a program shows a menu
-/// of its own in ([`is_menu_like`]). WHY (the user, with 0.8.1, where more icons answer a right click: "tray'de bazı ikonlara
-/// tıklayınca tray kapanıyor bazılarında kapanmıyor"). A program takes the foreground with its hidden window and then shows its
+/// of its own in ([`is_menu_like`]). WHY (with 0.8.1, where more icons answer a right click, the tray closed for some icons and not for others). A program takes the foreground with its hidden window and then shows its
 /// menu. A classic menu leaves the foreground where it is, and the panel stayed. A menu the program draws in a window of its own
 /// (not owned by the hidden one, or shown by another process of the program) takes the foreground itself: the held window had
 /// lost it, the hold ended and the panel closed under the menu. The hold now follows such a window; when that window goes, the

@@ -199,7 +199,7 @@ fn ours(hwnd: isize) -> bool {
 /// The root owner that counts as in front, for the glass: the foreground window's root owner, except when the foreground window is one
 /// of this process's own side windows (`side`: a menu, a tooltip, the hidden owner of Windows' classic menu, a dialog: ours and not one
 /// of the glass windows that may freeze). Then the window that was in front (`before`) still is: a right click must not freeze the
-/// glass of the window it was made in (the user, 2026-11-22: the menu took the focus and the window's HyperGlass stopped).
+/// glass of the window it was made in (the menu took the focus and the window's HyperGlass stopped).
 fn front_root(fg: isize, fg_root: isize, side: bool, before: isize) -> isize {
     if fg == 0 {
         0

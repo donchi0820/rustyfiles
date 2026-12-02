@@ -10,8 +10,7 @@
 //! ONE THREAD (MTA), started by the first [`subscribe`] and kept for the life of the process: the right island shows the network
 //! symbol all the time. The WinRT handler only posts a message; the thread reads and publishes.
 //!
-//! THE ROUTE (the user, 2026-11-15, of the network tile's detail: "burası daha da gelişebilir. tıklanabilir modem arayüzü, dns
-//! (modemden yani issden gelen mi yoska bilindik cloudflare google filan mı) yazabilir."): for the adapter the connection is on,
+//! THE ROUTE (the network tile's detail shows the modem's page and the DNS servers): for the adapter the connection is on,
 //! Windows' own table of adapters tells the gateway (the modem, whose own pages are at that address), the name servers and the
 //! speed of the link (`GetAdaptersAddresses`). Whose a name server is is worked out here ([`dns_owner`]): the modem itself (then
 //! the names are asked of the modem, which by default asks the provider's servers), one of the public ones people set by hand, an

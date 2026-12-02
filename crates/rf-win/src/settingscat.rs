@@ -1,7 +1,7 @@
 //! Windows' own catalogue of settings, for the search: every Settings page, the settings inside the pages, and the Control Panel's
 //! tasks and tools, with their names and search words in the user's display language.
 //!
-//! A user's report: the dock's search found no Device Manager, no sound or mouse settings, no installed apps, no Windows Update.
+//! The dock's search found no Device Manager, no sound or mouse settings, no installed apps, no Windows Update.
 //! Windows' search finds them because Windows ships a catalogue for exactly that: the files `AllSystemSettings_*.xml` in
 //! `%WINDIR%\ImmersiveControlPanel\Settings` (three of about 2 MB each on Windows 11). Nothing here is a list typed into our
 //! source: the names come from those files, resolved by the system itself, so they are right for the build and the language.
@@ -11,7 +11,7 @@
 //!
 //! * a MODERN entry has a path of nodes, the first of them a `Page` (`SettingsPageInstalledApps`), then groups. An entry whose path
 //!   is the page alone is the page; the others are settings on that page. A page is opened by activating the Settings app with the
-//!   argument `page=<page id>` (tried on the user's PC: `page=SettingsPageInstalledApps` opened Apps > Installed apps);
+//!   argument `page=<page id>` (tried on a real PC: `page=SettingsPageInstalledApps` opened Apps > Installed apps);
 //! * a CLASSIC entry has a `DeepLink`: a Control Panel item by its canonical name, with an optional page after a backslash
 //!   (`Microsoft.DefaultPrograms\pageFileAssoc`), a command line (`%windir%\system32\mmc.exe ...`), or a shell location (`shell:::{...}`);
 //! * names (`Description`) and search words (`HighKeywords`, `Keywords`) are indirect strings (`@{package?ms-resource://...}`,

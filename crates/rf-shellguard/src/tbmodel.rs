@@ -274,12 +274,12 @@ pub struct MonitorGeom {
 ///
 /// A maximized window overhangs the work area by its frame on every side (8 px for most, 0 for some): each edge keeps its overhang.
 /// A window that was not fitted to `from` (an earlier quiet change it missed) takes the overhang of its left and top edges for the
-/// right and bottom. Left alone: a window that is exactly the monitor (a borderless full-screen program that calls itself
-/// maximized), one whose edges fit neither reading, and one that is already where it belongs.
-pub fn refit_maximized(win: [i32; 4], monitor: [i32; 4], from: [i32; 4], to: [i32; 4]) -> Option<[i32; 4]> {
+/// right and bottom. A window that is exactly the monitor is only fitted when its native style confirms it is ordinarily
+/// maximized. Windows whose edges fit neither reading, and windows already where they belong, are left alone.
+pub fn refit_maximized(win: [i32; 4], monitor: [i32; 4], from: [i32; 4], to: [i32; 4], ordinary: bool) -> Option<[i32; 4]> {
     const FRAME: std::ops::RangeInclusive<i32> = 0..=32;
     if win == monitor {
-        return None;
+        return (ordinary && to != win && to[2] > to[0] && to[3] > to[1]).then_some(to);
     }
     let over = [from[0] - win[0], from[1] - win[1], win[2] - from[2], win[3] - from[3]];
     let new = if over.iter().all(|o| FRAME.contains(o)) {
@@ -335,6 +335,10 @@ impl Throttle {
         self.stamps.push(now_ms);
         true
     }
+
+    pub fn reset(&mut self) {
+        self.stamps.clear();
+    }
 }
 
 #[cfg(test)]
@@ -346,21 +350,23 @@ mod tests {
         let mon = [0, 0, 2560, 1440];
         let (old, new) = ([0, 0, 2560, 1392], [0, 0, 2560, 1362]);
         // the usual 8 px frame: every edge keeps its overhang (measured: a browser at -8,-8 2576x1408 on the 1392 work area)
-        assert_eq!(refit_maximized([-8, -8, 2568, 1400], mon, old, new), Some([-8, -8, 2568, 1370]));
+        assert_eq!(refit_maximized([-8, -8, 2568, 1400], mon, old, new, true), Some([-8, -8, 2568, 1370]));
         // a window without overhang
-        assert_eq!(refit_maximized([0, 0, 2560, 1392], mon, old, new), Some([0, 0, 2560, 1362]));
+        assert_eq!(refit_maximized([0, 0, 2560, 1392], mon, old, new, true), Some([0, 0, 2560, 1362]));
         // the work area grows to the whole monitor (a second monitor whose taskbar strip is given back) and shrinks again
         let side = [2560, -618, 4000, 1942];
         let side_old = [2560, -618, 4000, 1894];
-        assert_eq!(refit_maximized([2552, -626, 4008, 1902], side, side_old, side), Some([2552, -626, 4008, 1950]));
-        assert_eq!(refit_maximized([2552, -626, 4008, 1950], side, side, side_old), Some([2552, -626, 4008, 1902]));
+        assert_eq!(refit_maximized([2552, -626, 4008, 1902], side, side_old, side, true), Some([2552, -626, 4008, 1950]));
+        assert_eq!(refit_maximized([2552, -626, 4008, 1950], side, side, side_old, true), Some([2552, -626, 4008, 1902]));
         // it missed an earlier change (still fitted to an older, larger area): the left and top overhang decide
-        assert_eq!(refit_maximized([-8, -8, 2568, 1448], mon, old, new), Some([-8, -8, 2568, 1370]));
+        assert_eq!(refit_maximized([-8, -8, 2568, 1448], mon, old, new, true), Some([-8, -8, 2568, 1370]));
         // exactly the monitor: a full-screen program, not ours to move
-        assert_eq!(refit_maximized(mon, mon, old, new), None);
+        assert_eq!(refit_maximized(mon, mon, old, new, false), None);
+        assert_eq!(refit_maximized(mon, mon, mon, new, true), Some(new));
+        assert_eq!(refit_maximized(mon, mon, mon, mon, true), None);
         // already there, or placed by its own rules
-        assert_eq!(refit_maximized([-8, -8, 2568, 1370], mon, new, new), None);
-        assert_eq!(refit_maximized([300, 200, 1500, 900], mon, old, new), None);
+        assert_eq!(refit_maximized([-8, -8, 2568, 1370], mon, new, new, true), None);
+        assert_eq!(refit_maximized([300, 200, 1500, 900], mon, old, new, true), None);
     }
 
     fn live(handle: isize, class: &str, pid: u32, start: u64, visible: bool) -> LiveWindow {

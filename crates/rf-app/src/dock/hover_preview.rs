@@ -607,7 +607,7 @@ impl Render for PreviewView {
         let dark = pal.mix < 0.5;
         let fill = glass_watch::panel_fill(dark, self.popup.as_ref().is_none_or(|g| g.fallback()));
         // ONE BACKGROUND: the window's glass. A card has no fill and no outline of its own while it rests (it had both, and one window's
-        // preview read as a panel inside a panel: the user, "burada 3 farklı arkaplan var neden?"); only the card under the pointer is
+        // preview read as a panel inside a panel); only the card under the pointer is
         // marked, as in Windows' own previews.
         let (card_hot, secondary, text) = (pal.hover_fill().hsla(), pal.text_secondary().hsla(), pal.text().hsla());
         // (the tile behind the app's large icon, for a window that has no live picture)

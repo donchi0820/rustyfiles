@@ -88,7 +88,7 @@ pub(crate) fn choice_labels() -> Vec<(IconChoice, String)> {
 
 /// The intro at the top of the page.
 pub(crate) fn intro() -> &'static str {
-    t!("Masaüstü, Explorer'ın masaüstünün üstüne rustyfiles'ın çizdiği masaüstüdür: duvar kâğıdınız, simgeleriniz, sürükle-bırak ve menüler. Deneyseldir ve varsayılan olarak kapalıdır.")
+    t!("Masaüstü, Explorer'ın masaüstünün üstüne rustyfiles'ın çizdiği masaüstüdür: duvar kâğıdınız, simgeleriniz, sürükle-bırak ve menüler. Varsayılan olarak kapalıdır.")
 }
 
 /// What is Explorer's (Windows') and what is ours.
@@ -114,9 +114,8 @@ pub(crate) fn entries() -> Vec<Entry> {
         Entry { id, field, section, icon, title, desc, kind, control }
     }
     vec![
-        // The one part of the Dock that has a switch of its own (a user on Windows 10, issue 26: "I use a third-party desktop organizer
-        // software, and RustyFiles's desktop replacement causes a severe conflict with it. Could you please add a toggle"; the owner:
-        // "2. yi dediğin gibi yap"). It writes the part's own value (`dock/parts.rs`): on here means our desktop is NOT drawn.
+        // The one part of the Dock that has a switch of its own (issue 26: a third-party desktop organizer on Windows 10 conflicts with
+        // our desktop replacement). It writes the part's own value (`dock/parts.rs`): on here means our desktop is NOT drawn.
         e(
             "desktop-keep-windows",
             "shell_desktop_cover",

@@ -109,7 +109,7 @@ pub fn content_rect(grown: Rect, panel: Rect, corner: Corner) -> Rect {
 /// [`content_rect`] for a panel whose content can take more room (every panel but the narrow overflow one, `fills`): a glass that is
 /// only a LITTLE wider than the panel gives the panel its whole width. The island grows by a few tray icons, and a 360 px control
 /// centre lined up with the corner of a 400 px glass left an empty band down its other side, which read as the content having
-/// slipped (a user's report with a picture). "A little" is up to a quarter of the panel's width; beyond that the panel keeps its size
+/// slipped. "A little" is up to a quarter of the panel's width; beyond that the panel keeps its size
 /// at the corner.
 pub fn content_rect_in(grown: Rect, panel: Rect, corner: Corner, fills: bool) -> Rect {
     let spare = grown.width() - panel.width();

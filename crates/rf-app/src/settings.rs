@@ -406,6 +406,9 @@ pub struct MenuPrefs {
     pub always_classic: bool,
     /// A right click on Home's recent items opens rustyfiles' own menu, as on any file, instead of Windows' (issue 594).
     pub home_recent_own_menu: bool,
+    /// An item's menu is built in the background once the pointer rests on it, so that a right click on it opens at once (the
+    /// shell's handlers then run for items never right-clicked too).
+    pub prepare_on_hover: bool,
     /// Show the "Open" item in the context menu.
     pub open: bool,
     /// Show the "Properties" item in the context menu.
@@ -435,6 +438,7 @@ impl Default for MenuPrefs {
             prefer_classic_commands: false,
             always_classic: false,
             home_recent_own_menu: false,
+            prepare_on_hover: false,
             open: true,
             properties: true,
             refresh: true,
@@ -590,6 +594,13 @@ pub struct Settings {
     pub explorer_sidebar_width: Option<f32>,
     /// Sidebar sections the user turned off ("drives", "cloud", "libraries", "network", "tags").
     pub sidebar_hidden: Vec<String>,
+    /// The sidebar's text size, percent of the usual like `text_percent` (87, 93, 100 or 112); 0 = the same as the window's
+    /// (issue 266: the sidebar denser without the rest of the window changing).
+    #[serde(skip_serializing_if = "is_zero_u16")]
+    pub sidebar_text_percent: u16,
+    /// Thinner sidebar rows (32 → 24, 36 → 28 in the Windows File Explorer look), for more places without scrolling (issue 266).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sidebar_compact: bool,
     /// Folders of the user's own listed in the sidebar's Drives section after the drives (issue 408: a folder a phone is synced to,
     /// a share used every day).
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -733,6 +744,10 @@ pub struct Settings {
     pub last_tab_close: LastTabClose,
     /// The x on the tabs (a discussion of 2026-11-30: off, the room goes to the title; a middle click or Ctrl+W still closes a tab).
     pub tab_close_buttons: bool,
+    /// With the window maximized, the room above the tabs belongs to them: the pointer thrown to the top of the screen lands on a tab
+    /// (Discord, 2026-12-01: "toss the mouse up ... and hover over tabs", as browsers do). Off: that strip stays the title bar, to grab
+    /// the window by.
+    pub tabs_reach_top: bool,
     /// A variant of a menu command (as administrator, in a new tab, to the left, move instead of copy) is a small button at the side
     /// of its row (on, the user's choice of 2026-11-30); off, it is a row of its own as before.
     pub menu_side_buttons: bool,
@@ -785,6 +800,18 @@ pub struct Settings {
     /// corners at its right and bottom; icons and text keep their size (a Discord request, 2026-11-22: room on small laptop screens).
     #[serde(default)]
     pub compact_window: bool,
+    /// With the Windows File Explorer look, File Explorer's own measures (issue 693): Segoe UI at 12 px (9 pt) in the list and the
+    /// sidebar, black in the light theme, Details rows 28 px apart at the default size, the sidebar's rows 32.
+    pub explorer_metrics: bool,
+    /// With the Windows File Explorer look, menus at the size of Windows' own: rows 24 px apart (Windows' classic menu: 22), 12 px
+    /// text, narrower (issue 693).
+    pub compact_menus: bool,
+    /// With the Windows File Explorer look, the command bar stands over the list only, as without that look, instead of across the
+    /// window over the sidebar too (issue 693).
+    pub commandbar_over_list: bool,
+    /// The command bar's height in pixels: 0 the look's own (58 with the Windows look, 44 without, 38 in a compact window), or 48,
+    /// 44 or 36 (its buttons 28 high then) (issue 693).
+    pub command_bar_height: u8,
     /// "Compact items", Explorer's "Compact view": every folder's Details rows are thinner (30 → 22 at the default size) and the grid's
     /// tiles closer, the name nearer its picture (a Discord request, 2026-11-23).
     #[serde(default)]
@@ -844,6 +871,13 @@ pub struct Settings {
     /// Until an item's own picture comes, and in the preview pane for what has none, Windows' icon for its type (a folder's, a file
     /// type's, a custom one) instead of ours; while Windows' icon is on its way, nothing (issue 695).
     pub windows_placeholder_icons: bool,
+    /// The bookmarks bar under the address bar (`bookmarks`, issue 694).
+    pub bookmarks_bar: bool,
+    /// A bookmark dragged along the bar takes its new place while it is dragged, the others making room, as tabs do in a browser,
+    /// instead of a line where it will go.
+    pub bookmarks_live_drag: bool,
+    /// The bookmarks bar as high as the tab row, its buttons as the tabs; off, as high as its text needs.
+    pub bookmarks_bar_tab_height: bool,
     /// The marks sync and version-control programs put on icons in Explorer (Google Drive, OneDrive, TortoiseGit, Dropbox), drawn
     /// over ours. A user on Discord, 2026-11-20.
     pub show_overlays: bool,
@@ -901,12 +935,20 @@ pub struct Settings {
     /// Folder sizes also on network drives and shares (a discussion of 2026-11-30: off keeps the network quiet while local folders
     /// are measured). Only counts while `calculate_folder_sizes` is on.
     pub folder_sizes_on_network: bool,
+    /// Folder sizes from Everything's index (voidtools), when it is running and indexes folder sizes: every folder of a listing at
+    /// once, in a few milliseconds, without walking the disk (`rf_win::everything`). A folder it does not know is walked only with
+    /// `calculate_folder_sizes` on, or when its size is asked for by hand.
+    pub folder_sizes_everything: bool,
     /// Folders show their size on disk (files rounded up to whole clusters) instead of the sum
     /// of their file sizes.
     pub folder_size_on_disk: bool,
     /// Our own parallel engine for copies, moves to other drives and permanent deletes
     /// (off: Windows' engine for everything, like Explorer).
     pub fast_file_ops: bool,
+    /// Disk kinds chosen by hand for the copy engine, by drive ("E:"): they win over what Windows reports (Settings › Advanced ›
+    /// Disk kinds for copying). A drive not named here is detected.
+    #[serde(default)]
+    pub copy_disk_kinds: std::collections::BTreeMap<String, rf_win::drives::DiskKind>,
     /// To the Recycle Bin by renaming each item into it on NTFS drives (`rf_win::fastrecycle`), instead of Windows' engine, which
     /// takes ~47 s for 20,000 files. Its own switch, so it can be turned off by itself if it ever misbehaves on a PC.
     pub fast_recycle: bool,
@@ -1059,7 +1101,7 @@ pub struct Settings {
     /// A line between the pinned apps and the running ones that are not pinned (off; the same request).
     pub dock_running_divider: bool,
     /// The dock's springs swing a little past their target and back (off): the icons' growth as the pointer comes in, an icon's
-    /// slide into its new place (the user, 2026-11-28, about the dock's spring: "bi deneyelim").
+    /// slide into its new place.
     pub dock_lively: bool,
     /// The dock's icons stay where they are: a drag does not move them (off; a Discord request, 2026-11-28: "fixing the icon
     /// position").
@@ -1098,7 +1140,7 @@ pub struct Settings {
     pub dock_start_grow: bool,
     /// How big the whole dock is (small / medium / large / extra large; medium is the dock as it always was).
     pub dock_size: crate::dock::size_pref::DockSizePref,
-    /// A dock on every monitor, not only the primary one (on by default: the user asked for it; the dock itself is opt-in). The other
+    /// A dock on every monitor, not only the primary one (on by default; the dock itself is opt-in). The other
     /// monitors' docks hold the Start logo and search, the apps, and the clock and bell. Off, or with one monitor: the single dock of before.
     pub dock_all_monitors: bool,
     /// With a dock on every monitor: whether every dock shows every running app, or an app only where its window is.
@@ -1147,7 +1189,7 @@ pub struct Settings {
     pub desktop_show_icons: rf_core::desktop::virtuals::IconChoice,
     /// The desktop's wallpaper is drawn with rounded corners of this radius (logical px; 0, the default: square, as it always was).
     /// All four corners of every monitor, black behind them (`rf_core::desktop::corners` for the bottom pixel row). An experiment
-    /// the user asked for, to go with the dock's round islands.
+    /// to go with the dock's round islands.
     pub desktop_corner_radius: u8,
 
     // ---- Ferry (sending files to rustyfiles on the network's other devices; Settings -> "Ferry"; crates/rf-nearby and ferry.rs)
@@ -1215,6 +1257,8 @@ impl Default for Settings {
             sidebar_open: true,
             sidebar_rail: false,
             sidebar_width: DEFAULT_SIDEBAR_WIDTH,
+            sidebar_text_percent: 0,
+            sidebar_compact: false,
             explorer_sidebar_width: None,
             sidebar_hidden: Vec::new(),
             drive_places: Vec::new(),
@@ -1273,6 +1317,7 @@ impl Default for Settings {
             new_tab_folder: String::new(),
             last_tab_close: LastTabClose::Window,
             tab_close_buttons: true,
+            tabs_reach_top: true,
             menu_side_buttons: true,
             menu_show_all: false,
             new_tab_address: false,
@@ -1296,6 +1341,10 @@ impl Default for Settings {
             windows_file_explorer_theme: false,
             menu_material: MenuMaterial::default(),
             compact_window: false,
+            explorer_metrics: false,
+            compact_menus: false,
+            commandbar_over_list: false,
+            command_bar_height: 0,
             compact_items: false,
             alternating_rows: false,
             tile_name_lines: 2,
@@ -1328,6 +1377,9 @@ impl Default for Settings {
             show_dot_files: true,
             show_thumbnails: true,
             windows_placeholder_icons: false,
+            bookmarks_bar: false,
+            bookmarks_live_drag: true,
+            bookmarks_bar_tab_height: false,
             show_overlays: true,
             show_checkboxes: false,
             state_api: false,
@@ -1357,8 +1409,10 @@ impl Default for Settings {
             binary_prefixes: false,
             calculate_folder_sizes: false,
             folder_sizes_on_network: true,
+            folder_sizes_everything: false,
             folder_size_on_disk: false,
             fast_file_ops: true,
+            copy_disk_kinds: Default::default(),
             fast_recycle: true,
             copy_verify: CopyVerify::Off,
             wsl_drop_zone: false,
@@ -1435,7 +1489,7 @@ impl Default for Settings {
             dock_app_menu: true,
             dock_thin_when_maximized: true,
             dock_start_recommended: true,
-            // on: the user asked for the Start panel to grow out of the island; the switch on the Dock page turns it off
+            // on: the Start panel grows out of the island; the switch on the Dock page turns it off
             dock_start_grow: true,
             dock_size: Default::default(),
             dock_all_monitors: true,
@@ -1485,6 +1539,9 @@ static SOLID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new
 static HOME_RECENT_OWN_MENU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static WINDOWS_PLACEHOLDER_ICONS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static SOLID_CLEARTYPE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static EXPLORER_METRICS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static COMPACT_MENUS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static COMMAND_BAR_HEIGHT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 /// The chosen material is one a Windows without materials can still give the MAIN window (Acrylic, HyperGlass): see
 /// [`main_window_only`].
 static MAIN_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -1529,6 +1586,26 @@ pub fn loading_icon(icon: gpui_kit::assets::IconName, size: Pixels, color: Hsla)
 /// Settings › Appearance › "ClearType text" (shown with the Solid material), read where there is no `App` at hand.
 pub fn solid_cleartype() -> bool {
     SOLID_CLEARTYPE.load(Ordering::Relaxed)
+}
+
+/// Settings › "File Explorer's measures", with the Windows look on, read where there is no `App` at hand.
+pub fn explorer_metrics() -> bool {
+    EXPLORER_METRICS.load(Ordering::Relaxed)
+}
+
+/// The size of the list's text: Explorer's 12 px with its measures, else `text_sm`.
+pub fn list_text_px(window: &Window) -> Pixels {
+    if explorer_metrics() { px(12.) } else { px(f32::from(window.rem_size()) * 0.875) }
+}
+
+/// Settings › "Compact menus", with the Windows look on: read by the menus' measures, where there is no `App` at hand.
+pub fn compact_menus() -> bool {
+    COMPACT_MENUS.load(Ordering::Relaxed)
+}
+
+/// Settings › "Command bar height" (0: the look's own), read by the bar's measures.
+pub fn command_bar_height() -> u8 {
+    COMMAND_BAR_HEIGHT.load(Ordering::Relaxed)
 }
 
 pub fn solid_backdrop() -> bool {
@@ -1852,6 +1929,9 @@ impl Settings {
         HOME_RECENT_OWN_MENU.store(self.menu.home_recent_own_menu, Ordering::Relaxed);
         WINDOWS_PLACEHOLDER_ICONS.store(self.windows_placeholder_icons, Ordering::Relaxed);
         SOLID_CLEARTYPE.store(self.solid_cleartype, Ordering::Relaxed);
+        EXPLORER_METRICS.store(self.windows_file_explorer_theme && self.explorer_metrics, Ordering::Relaxed);
+        COMPACT_MENUS.store(self.windows_file_explorer_theme && self.compact_menus, Ordering::Relaxed);
+        COMMAND_BAR_HEIGHT.store(self.command_bar_height, Ordering::Relaxed);
         MAIN_ONLY.store(main_window_only(self.backdrop), Ordering::Relaxed);
         // (the Dock's performance mode: no motion in the Dock's process, whatever the app's own setting)
         let dock_still = self.dock_performance && crate::background::DOCK_PROCESS.load(Ordering::Relaxed);
@@ -1942,8 +2022,16 @@ pub fn apply_component_theme(cx: &mut App) {
         t.selection = p.accent.opacity(if dark { 0.45 } else { 0.32 });
     });
     // the chosen font, else Windows 11's own typeface (optical sizes) when present
+    let explorer_font = {
+        let s = cx.global::<Settings>();
+        s.windows_file_explorer_theme && s.explorer_metrics
+    };
     if let Some(f) = cx.global::<Settings>().font.clone() {
         Theme::update(cx, |t| t.font_family = f.into());
+    } else if explorer_font {
+        // with Explorer's measures, its typeface too: the classic File Explorer writes in Segoe UI, not in Windows 11's Segoe UI
+        // Variable (other shapes, side by side)
+        Theme::update(cx, |t| t.font_family = "Segoe UI".into());
     } else if std::path::Path::new(r"C:\Windows\Fonts\SegUIVar.ttf").exists() {
         Theme::update(cx, |t| t.font_family = "Segoe UI Variable Text".into());
     }

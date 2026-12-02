@@ -162,7 +162,7 @@ impl Look {
     /// The shape, frost and saturation are the "Regular" preset of the model. The grade and the tint are not: the preset lowers the
     /// contrast to 0.81 (black becomes 24 of 255, white 229) and lays a 36 % dark or 50 % white tint over it, which is right for a
     /// small panel but laid a grey-black veil over a whole window (dark theme: 26 over a black desktop, 158 over a white page, and
-    /// the app's own translucent surfaces come on top of that). The user asked for less of that veil, so the dark glass is close to
+    /// the app's own translucent surfaces come on top of that). The veil was cut back, so the dark glass is close to
     /// clear: the contrast is kept, what is behind is dimmed to 80 % and tinted by 10 % only (2 over black, 186 over white, colours
     /// stay colours). The light glass keeps the brightness and tints more towards white (70 %: 182 over a black desktop, was 138).
     ///
@@ -179,7 +179,7 @@ impl Look {
         };
         Look {
             // The preset's rim (thickness 1.188, at most 30.6 px wide, 35 % of the frost at the edge) bent the backdrop too little to be
-            // noticed on a window (the user: more bending at the edges). Wider, thicker and with less frost on it: the edge now reads the
+            // noticed on a window (more bending at the edges was wanted). Wider, thicker and with less frost on it: the edge now reads the
             // backdrop from up to about 77 px further in (was 39) and shows it almost sharp.
             depth: piece(p.refraction, d.refraction, 0.0, 1.6, 2.4),
             bezel: 0.421,

@@ -21,7 +21,7 @@ jobs:
     env:
       # Code signing through SignPath Foundation (see .signpath/ and the README's "Code signing policy"). It runs when the secret
       # SIGNPATH_API_TOKEN and the repository variable SIGNPATH_POLICY (the signing policy: release-signing) are both set; without
-      # either the release is built unsigned, as before. Every signing request waits for the owner's approval in SignPath (the
+      # either the release is built unsigned, as before. Every signing request waits for the maintainer's approval in SignPath (the
       # Foundation's rule for release signing): a release stops at each "Sign" step until it is approved there.
       SIGNPATH_API_TOKEN: ${{ vars.SIGNPATH_POLICY != '' && secrets.SIGNPATH_API_TOKEN || '' }}
       SIGNPATH_ORGANIZATION_ID: 20e56ca1-e084-442d-95a5-748dbdfdc22c
@@ -85,7 +85,7 @@ jobs:
           parameters: |
             version: ${{ toJSON(steps.v.outputs.version) }}
           wait-for-completion: true
-          # (the owner approves each request by hand: a few hours of room)
+          # (the maintainer approves each request by hand: a few hours of room)
           wait-for-completion-timeout-in-seconds: 21600
           output-artifact-directory: signed-binaries
       - name: Use the signed binaries

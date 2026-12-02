@@ -67,8 +67,7 @@ pub struct DialogView {
     checks: Vec<Check>,
     buttons: Vec<Button>,
     focus: FocusHandle,
-    /// The button the keyboard is on: it carries a ring, Enter and Space press it, Tab, Shift+Tab and the arrows move it (the
-    /// owner, 2026-11-17: "hangi butonun seçili olduğu belli olsun. ok tuşlarıyla ya da tabla değişebilsin"). It starts on the
+    /// The button the keyboard is on: it carries a ring, Enter and Space press it, Tab, Shift+Tab and the arrows move it. It starts on the
     /// main button (`main_button`); in a dialog with a text box it starts nowhere, and Tab leaves the box for the buttons.
     keyed: Option<usize>,
     /// The default button (the one Enter presses) and where it was drawn last: Windows' "Snap To" puts the pointer on it (issue 148).
@@ -206,7 +205,7 @@ fn show_inner(
 ) {
     let restore = window.focused(cx);
     let parts = Parts { title: title.into(), message, input, masked, choices, checks, buttons, rich };
-    // on HyperGlass the dialog is a window of its own on the same glass (the user, 2026-12-01): a dialog drawn inside the window can
+    // on HyperGlass the dialog is a window of its own on the same glass: a dialog drawn inside the window can
     // only be a plain card over it
     let owner_hwnd = crate::look::window::hwnd_of(window);
     if crate::settings::materials_available() && crate::glass::shown(owner_hwnd) {

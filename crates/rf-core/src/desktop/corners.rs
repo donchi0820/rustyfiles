@@ -1,10 +1,10 @@
-//! The rounded corners of the desktop's wallpaper (a setting, off by default: the user wanted to see how it looks beside the dock's
-//! round islands, and then asked for ALL the corners, also the ones where two monitors meet).
+//! The rounded corners of the desktop's wallpaper (a setting, off by default: it goes with the dock's
+//! round islands, and rounds ALL the corners, also the ones where two monitors meet).
 //!
 //! What is left to work out is the bottom edge. A cover window is its monitor less the bottom pixel row (`cover::geometry`: a window
 //! that reaches every edge of its monitor is taken for a full-screen program), and in that row Explorer's own desktop shows. Nobody
 //! sees it while the wallpaper is square, because the row under ours is the same picture. Under a rounded corner, which is black in
-//! our window, it shows as a short line of wallpaper (the user saw it at once: "altta 1-2 piksel arkaplan görselinin kayması"). The
+//! our window, it shows as a short line of wallpaper (a 1-2 px shift of the wallpaper picture). The
 //! rows the window leaves out are covered there by small black windows of their own (`rf_win::desktop::cornerpatch`); this file says
 //! where they are. Pure.
 

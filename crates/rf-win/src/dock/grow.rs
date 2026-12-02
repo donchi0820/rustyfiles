@@ -382,8 +382,7 @@ const RESIZE_SWING: f32 = 0.04;
 /// belongs, so an edge the two sizes share (the island's row, the anchored side) does not move at all, and a change that comes while
 /// the glass is still moving starts from where the glass is and as fast as it moves.
 ///
-/// WHY: the window was simply placed again with its new size, so the box jumped (the user: "kutunun küçülmesi spring olmalı,
-/// büyümesi filan"). Pure: the time is the caller's, in ms.
+/// WHY: the window was simply placed again with its new size, so the box jumped. Pure: the time is the caller's, in ms.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Resize {
     /// How far each edge (left, top, right, bottom) was from its place when this began (device px), and how fast it moved (px per ms).

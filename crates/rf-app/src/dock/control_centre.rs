@@ -14,15 +14,14 @@
 //!    (`rf_win::sysstatus::audio::set_default_output`, which says how); the list ends with a link to Windows' sound settings. A
 //!    right click on the island's volume symbol opens the panel with this list open ([`ask_devices`]).
 //!
-//! AND, since the user asked what the panel still lacked beside Windows' quick settings and macOS's Control Centre and then for all
-//! of it ("hepsini ekleyelim. ama isteyen orayı minimalize edebilsin de."): a line at the top that says which programs are using
+//! AND, what the panel still lacked beside Windows' quick settings and macOS's Control Centre: a line at the top that says which programs are using
 //! the microphone or the camera now (`rf_win::sysstatus::inuse`; nothing while nobody is); a row of QUICK BUTTONS under the tiles
 //! (`cc_model::Quick`: dark mode, keep awake and the power mode switch something themselves, the others open the page or panel of
 //! Windows that does); a MICROPHONE card under the sound card (level, mute, and a list of the input devices that opens out like
 //! the outputs'). EVERY PART CAN BE HIDDEN (Settings > Dock, `dock_cc_hidden`; the button with the sliders in the bottom row
 //! leads there), so the panel can be as small as one card.
 //!
-//! ONE ROW FOR THE THINGS OF ONE KIND (`cc_model::base` has the user's words): the speaker and the microphone share the sound card's
+//! ONE ROW FOR THE THINGS OF ONE KIND (see `cc_model::base`): the speaker and the microphone share the sound card's
 //! row, the displays share the brightness card's, and in each the one that was pressed has the slider while the others are a round
 //! button; they change places on the spring a detail opens with (`cc_model::Swap`). The quick buttons stand in the bottom row,
 //! beside the panel's own three, and get smaller when the user shows more of them than fit at full size.
@@ -31,8 +30,7 @@
 //! outputs open out upwards from the sound card over the tiles and the media card, a tile's list downwards over the media, sound
 //! and brightness cards. One is open at a time; the button that opened it closes it. IT GROWS: the card comes out of the edge
 //! that stays (the sound card's top, the tiles' bottom) on a spring (`cc_model::Unfold`), over the cards it covers, which fade
-//! under it, and folds back the same way (the user, of a first version that changed at once: "büyümesi animasyonlu değil?? spring
-//! animasyonlu olmalı. büyümeli yani."). With the animations setting off it is there at once.
+//! under it, and folds back the same way (a first version that changed at once did not read as growing). With the animations setting off it is there at once.
 //!
 //! 4. Brightness, only when the primary monitor answers DDC/CI.
 //! 5. A gear that opens Windows' Settings.
@@ -1242,8 +1240,8 @@ impl CcView {
     /// `tag` is the version that belongs to the name: "Wi-Fi 7", "Bluetooth 5.4" are what these are called. It is set as part of the
     /// name, in the same size and a lighter weight and colour, so that the name reads first and the number as its qualifier. It never
     /// gives way: when the two do not fit, the name is the one cut short. (On 2026-11-26 it stood small in the round button's corner
-    /// first, at the owner's word; at 8.5 px it was hard to read on the accent, and the glyph had to shrink off centre to make room.
-    /// The owner then asked for a better place: "bence sürüm yerlerini daha iyi yapabiliriz".)
+    /// first; at 8.5 px it was hard to read on the accent, and the glyph had to shrink off centre to make room.
+    /// so it was given a better place.)
     #[allow(clippy::too_many_arguments)]
     fn tile(&self, id: &'static str, icon: L, text: cc_model::TileText, tag: Option<String>, look: &Look, act: TileAct, radio: Option<Switch>, cx: &mut Context<Self>) -> AnyElement {
         let pressed = look.pal.pressed_fill().hsla();

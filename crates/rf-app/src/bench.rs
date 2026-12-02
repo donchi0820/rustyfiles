@@ -465,6 +465,11 @@ pub fn run(plan: &Plan, progress: &dyn Fn(Progress), cancel: &AtomicBool) -> any
                 if per_app[k].error.is_some() {
                     continue;
                 }
+                // an app that takes no folder from the command line (Sigma) is measured only on its start
+                if !app.kind.opens_a_folder() && t != OpenTest::Start {
+                    per_app[k].error = Some("opens no folder given on the command line".into());
+                    continue;
+                }
                 match rf_win::bench::measure_open(app, &dir, OPEN_TIMEOUT, cancel) {
                     Ok(res) if r > 0 => per_app[k].runs.push(res),
                     Ok(_) => {}
@@ -478,6 +483,13 @@ pub fn run(plan: &Plan, progress: &dyn Fn(Progress), cancel: &AtomicBool) -> any
             }
         }
         open.push(OpenResults { test: t, apps: per_app });
+    }
+    // a window an app opened after its measurement gave up on it is asked to close too
+    if !plan.open.is_empty() {
+        let left = rf_win::bench::close_test_windows();
+        if left > 0 {
+            log::info!("bench: closed {left} test window(s) left open");
+        }
     }
 
     let mut engines = Engines::default();
@@ -765,5 +777,178 @@ directlook_enabled = false
         }
         end_arke();
         end_all(&ours.exe);
+    }
+}
+
+#[cfg(test)]
+mod live_all {
+    /// The README's comparison, by hand: every file manager found opening every folder of the speed test, each two ways where it
+    /// can be: FROM SCRATCH (no process of it left before the start: every one is ended first) and ALREADY RUNNING (its process
+    /// kept in the background, as rustyfiles, Arke, Files and Sigma do in everyday use, so a start hands the folder to it). Then
+    /// the copy, ZIP and search engines against Windows'. Portable copies are named by `RF_BENCH_RUSTYFILES`, `RF_BENCH_ARKE`,
+    /// `RF_BENCH_EXPLORERPP`, `RF_BENCH_DOUBLECMD`, `RF_BENCH_SIGMA`:
+    /// `cargo test --release -p rf-app --lib live_all -- --ignored --nocapture`. Ends those apps' processes, so it is never part of
+    /// Settings › Speed test. Opens windows on top for a while; writes `%TEMP%\rf-bench-everyone.json`.
+    #[test]
+    #[ignore]
+    fn against_everyone() {
+        use rf_win::bench::{App, AppKind, OpenResult, measure_open};
+        use std::path::{Path, PathBuf};
+        use std::time::Duration;
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let mut ours = super::rustyfiles_app();
+        if let Some(exe) = std::env::var_os("RF_BENCH_RUSTYFILES") {
+            ours.exe = PathBuf::from(exe);
+        }
+        super::prepare_rustyfiles_settings().unwrap();
+        // rustyfiles kept running in the background with settings of its own (its pipe is named after its settings folder, so a
+        // start hands the folder to this copy, never to the user's), as `live_arke`
+        let cfg = super::bench_dir().join("rustyfiles-warm");
+        std::fs::create_dir_all(&cfg).unwrap();
+        std::fs::write(
+            cfg.join("settings.toml"),
+            "restore_session = false\nrun_in_background = true\nauto_update = false\nstar_asked = true\nstarts = 1\nsearch_index = false\nname_index = false\ndirectlook_enabled = false\n",
+        )
+        .unwrap();
+        let warm = App {
+            kind: AppKind::Rustyfiles,
+            exe: ours.exe.clone(),
+            env: vec![("RUSTYFILES_CONFIG_DIR".into(), cfg.to_string_lossy().into_owned()), ("RUSTYFILES_MUTE".into(), "1".into())],
+        };
+        let mut found = rf_win::bench::detect();
+        if let Some(exe) = std::env::var_os("RF_BENCH_ARKE").map(PathBuf::from)
+            && !found.iter().any(|a| a.kind == AppKind::Arke)
+        {
+            found.push(App { kind: AppKind::Arke, exe, env: Vec::new() });
+        }
+        let get = |k: AppKind| found.iter().find(|a| a.kind == k).cloned();
+
+        // every process of one program
+        let end_all = |exe: &Path| {
+            let image = exe.to_string_lossy().replace('/', "\\").to_lowercase();
+            let list = std::process::Command::new("powershell")
+                .args(["-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId)|$($_.ExecutablePath)\" }"])
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+                .unwrap_or_default();
+            for line in list.lines() {
+                if let Some((pid, path)) = line.trim().split_once('|')
+                    && path.replace('/', "\\").to_lowercase() == image
+                {
+                    let _ = std::process::Command::new("taskkill").args(["/PID", pid, "/F"]).output();
+                }
+            }
+            std::thread::sleep(Duration::from_millis(700));
+        };
+
+        // (name, app, ended before each run, only the start)
+        let mut entries: Vec<(&str, App, bool, bool)> = vec![("rustyfiles, from scratch", ours.clone(), false, false), ("rustyfiles, already running", warm.clone(), false, false)];
+        if let Some(a) = get(AppKind::Explorer) {
+            entries.push(("File Explorer", a, false, false));
+        }
+        if let Some(a) = get(AppKind::Files) {
+            entries.push(("Files, already running", a, false, false));
+        }
+        if let Some(a) = get(AppKind::FilePilot) {
+            entries.push(("File Pilot, from scratch", a, true, false));
+        }
+        for (k, cold, running) in [
+            (AppKind::Arke, "Arke, from scratch", Some("Arke, already running")),
+            (AppKind::ExplorerPlusPlus, "Explorer++, from scratch", None),
+            (AppKind::DoubleCommander, "Double Commander, from scratch", None),
+            (AppKind::Sigma, "Sigma, from scratch", Some("Sigma, already running")),
+        ] {
+            if let Some(a) = get(k) {
+                let start_only = !k.opens_a_folder();
+                entries.push((cold, a.clone(), true, start_only));
+                if let Some(name) = running {
+                    entries.push((name, a, false, start_only));
+                }
+            }
+        }
+        eprintln!("apps: {}", entries.iter().map(|e| e.0).collect::<Vec<_>>().join(", "));
+        let _files = if entries.iter().any(|e| e.1.kind == AppKind::Files) { super::FilesSession::begin() } else { None };
+
+        let mut out = serde_json::Map::new();
+        for t in super::OpenTest::ALL {
+            let dir = super::bench_dir().join(t.folder());
+            assert!(dir.is_dir(), "{} is missing: run the speed test once", dir.display());
+            let mut runs: Vec<Vec<OpenResult>> = vec![Vec::new(); entries.len()];
+            let mut errors: Vec<Option<String>> = vec![None; entries.len()];
+            for round in 0..=super::RUNS {
+                for (k, (name, app, cold, start_only)) in entries.iter().enumerate() {
+                    if *start_only && t != super::OpenTest::Start {
+                        continue;
+                    }
+                    if *cold {
+                        end_all(&app.exe);
+                    }
+                    match measure_open(app, &dir, super::OPEN_TIMEOUT, &cancel) {
+                        Ok(r) if round > 0 => runs[k].push(r),
+                        Ok(_) => {}
+                        Err(e) => {
+                            eprintln!("{name}: {e:#}");
+                            errors[k] = Some(format!("{e:#}"));
+                        }
+                    }
+                }
+            }
+            eprintln!("\n== {}", t.folder());
+            let mut row = serde_json::Map::new();
+            for (k, (name, ..)) in entries.iter().enumerate() {
+                let mut ms: Vec<f64> = runs[k].iter().map(|r| r.settled_ms).collect();
+                ms.sort_by(f64::total_cmp);
+                let Some(&mid) = ms.get(ms.len() / 2) else {
+                    if let Some(e) = &errors[k] {
+                        eprintln!("  {name:32} -  ({e})");
+                    }
+                    continue;
+                };
+                let m = runs[k].iter().min_by(|a, b| (a.settled_ms - mid).abs().total_cmp(&(b.settled_ms - mid).abs())).unwrap();
+                eprintln!(
+                    "  {name:32} {:>7.0} ms  window {:>6.0} ms  cpu {:>6.0} ms  memory {:>4} MB  runs {:?}{}",
+                    m.settled_ms,
+                    m.window_ms,
+                    m.cpu_ms,
+                    m.private_ws >> 20,
+                    ms.iter().map(|v| v.round()).collect::<Vec<_>>(),
+                    if runs[k].iter().any(|r| r.timed_out) { "  (timed out)" } else { "" }
+                );
+                row.insert(name.to_string(), serde_json::json!({ "ms": m.settled_ms, "window_ms": m.window_ms, "cpu_ms": m.cpu_ms, "memory_mb": m.private_ws >> 20, "runs": ms, "shared": m.shared }));
+            }
+            out.insert(t.folder().to_string(), serde_json::Value::Object(row));
+        }
+        // and any window still showing a test folder is asked to close (Files kept one open after a run)
+        let left = rf_win::bench::close_test_windows();
+        if left > 0 {
+            eprintln!("closed {left} test window(s) left open");
+        }
+        // the running copies the test made are ended: Arke's, Sigma's and the warm rustyfiles
+        for (_, app, ..) in &entries {
+            if app.kind != AppKind::Explorer && app.kind != AppKind::Files {
+                end_all(&app.exe);
+            }
+        }
+
+        // the engines, as Settings › Speed test measures them
+        // (`run` saves its results as the speed test's last ones: those of Settings › Speed test are kept and put back)
+        let last = super::bench_dir().join("results.json");
+        let kept = std::fs::read(&last).ok();
+        let plan = super::Plan { apps: vec![ours], open: Vec::new(), copy: true, engines: true };
+        let r = super::run(&plan, &|_| {}, &cancel).unwrap();
+        match kept {
+            Some(b) => {
+                let _ = std::fs::write(&last, b);
+            }
+            None => {
+                let _ = std::fs::remove_file(&last);
+            }
+        }
+        eprintln!("\nengines: {}", serde_json::to_string(&r.engines).unwrap_or_default());
+        out.insert("engines".into(), serde_json::to_value(&r.engines).unwrap_or_default());
+        out.insert("machine".into(), serde_json::to_value(&r.machine).unwrap_or_default());
+        let path = std::env::temp_dir().join("rf-bench-everyone.json");
+        std::fs::write(&path, serde_json::to_vec_pretty(&serde_json::Value::Object(out)).unwrap()).unwrap();
+        eprintln!("written: {}", path.display());
     }
 }

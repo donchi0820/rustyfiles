@@ -95,11 +95,12 @@ impl DiskUsageView {
         &self.root
     }
 
-    /// Watches the walk: counters twice a second, the finished tree when it arrives.
+    /// Watches the walk: the counters 20 times a second (they are atomics: reading them costs nothing, and four updates a second
+    /// looked stuck next to the copy cards, a Discord report), the finished tree when it arrives.
     fn poll(&mut self, cx: &mut Context<Self>) {
         self._poll = Some(cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
+                cx.background_executor().timer(std::time::Duration::from_millis(50)).await;
                 let Ok(done) = this.update(cx, |v, cx| {
                     let Some(scan) = &v.scan else { return true };
                     v.progress = scan.progress();
@@ -441,8 +442,17 @@ impl Render for DiskUsageView {
                 .rounded(px(if r.w > 14. && r.h > 14. { 4. } else { 1.5 }))
                 .overflow_hidden()
                 .bg(base)
-                .when(is_dir && !head && !nested, |d| d.border_1().border_color(p.border))
-                .when(lit && !head, |d| d.border_1().border_color(p.text_secondary))
+                // every tile has its 1 px border, clear when it shows none: one added only under the pointer moved the text by a pixel
+                // (a Discord report)
+                .when(!head, |d| {
+                    d.border_1().border_color(if lit {
+                        p.text_secondary
+                    } else if is_dir && !nested {
+                        p.border
+                    } else {
+                        gpui_kit::transparent_black()
+                    })
+                })
                 .cursor_pointer()
                 .on_hover(cx.listener(move |v, on: &bool, _, cx| {
                     let want = on.then_some(id);

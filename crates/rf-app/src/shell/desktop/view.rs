@@ -776,7 +776,7 @@ impl DesktopView {
 
     /// One line of a label with the soft shadow that keeps it readable on any wallpaper: the text, and under it thirteen faint copies
     /// of it in translucent black, spread like a blur (`LABEL_HALO`; GPUI has no text shadow of its own). Four copies below the text
-    /// alone were not enough: white names on a pale sky or on clouds could not be read (a user's report with a picture). The desktop
+    /// alone were not enough: white names on a pale sky or on clouds could not be read. The desktop
     /// is drawn again only when something changes, so the copies cost nothing at rest.
     fn label_line(text: &str, w: f32, h: f32, font: f32, shadow: bool, scale: f32) -> Div {
         let one = |text: String| div().w(px(w)).h(px(h)).flex().justify_center().whitespace_nowrap().text_size(px(font)).line_height(px(h)).child(text);

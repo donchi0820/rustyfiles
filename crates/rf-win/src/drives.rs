@@ -392,6 +392,198 @@ pub fn seek_penalty(path: &std::path::Path) -> Option<bool> {
     }
 }
 
+/// How a disk is attached, as Windows' storage stack reports it (`STORAGE_BUS_TYPE`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bus {
+    Nvme,
+    Sata,
+    Usb,
+    Sd,
+    Raid,
+    Spaces,
+    Scsi,
+    Virtual,
+    Other(u32),
+}
+
+impl Bus {
+    fn from_raw(v: u32) -> Bus {
+        match v {
+            17 => Bus::Nvme,
+            11 | 3 => Bus::Sata,
+            7 => Bus::Usb,
+            12 | 13 => Bus::Sd,
+            8 => Bus::Raid,
+            16 => Bus::Spaces,
+            1 | 10 => Bus::Scsi,
+            14 | 15 => Bus::Virtual,
+            v => Bus::Other(v),
+        }
+    }
+}
+
+/// What the copy engine wants to know about the disk under a drive letter. Every part is `None` when Windows did not say.
+#[derive(Debug, Clone, Default)]
+pub struct DiskInfo {
+    pub bus: Option<Bus>,
+    /// The device's product name ("WD Blue SN5000 2TB").
+    pub model: Option<String>,
+    pub seek_penalty: Option<bool>,
+    pub removable: bool,
+    /// An NVMe drive's Host Memory Buffer wish, in KiB (preferred, minimum): a drive that asks for one has (almost always) no
+    /// DRAM of its own. `Some((0, 0))`: an NVMe drive that asks for none.
+    pub host_memory_buffer_kib: Option<(u32, u32)>,
+}
+
+impl DiskInfo {
+    /// A DRAM-less SSD: an NVMe drive that asks the PC for a host memory buffer.
+    pub fn dramless(&self) -> Option<bool> {
+        self.host_memory_buffer_kib.map(|(preferred, min)| preferred > 0 || min > 0)
+    }
+}
+
+/// The kind of disk a path is on, as the copy engine sizes its work for it: how many files it copies at once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum DiskKind {
+    /// A spinning disk (also in a USB enclosure that doesn't say what it holds): one file at a time.
+    Hdd,
+    /// An SSD on SATA (or another bus that says it has no seek penalty).
+    SataSsd,
+    /// An NVMe SSD with DRAM of its own.
+    NvmeSsd,
+    /// An NVMe SSD that borrows the PC's memory (Host Memory Buffer) instead of having DRAM.
+    DramlessSsd,
+    /// Removable media: a USB stick, a memory card.
+    UsbStick,
+    /// A network share or a mapped network drive.
+    Network,
+    /// Windows did not say.
+    Unknown,
+}
+
+impl DiskKind {
+    /// The kinds a person can choose for a drive (Settings › Advanced), in the order they are offered.
+    pub const CHOICES: [DiskKind; 6] = [DiskKind::Hdd, DiskKind::SataSsd, DiskKind::NvmeSsd, DiskKind::DramlessSsd, DiskKind::UsbStick, DiskKind::Network];
+}
+
+/// What kind of disk `path` is on, from what Windows reports (no administrator rights).
+pub fn disk_kind(path: &std::path::Path) -> DiskKind {
+    if is_network_path(path) || crate::localized::is_network(path) {
+        return DiskKind::Network;
+    }
+    kind_from(&disk_info(path))
+}
+
+/// The kind a [`DiskInfo`] stands for. A USB enclosure seldom passes a disk's seek penalty on: unknown there means a spinning disk.
+pub fn kind_from(i: &DiskInfo) -> DiskKind {
+    match (i.seek_penalty, i.bus, i.removable) {
+        (Some(true), _, _) => DiskKind::Hdd,
+        (_, _, true) => DiskKind::UsbStick,
+        (None, Some(Bus::Usb), _) => DiskKind::Hdd,
+        (_, Some(Bus::Nvme), _) if i.dramless() == Some(true) => DiskKind::DramlessSsd,
+        (_, Some(Bus::Nvme), _) => DiskKind::NvmeSsd,
+        (Some(false), _, _) => DiskKind::SataSsd,
+        _ => DiskKind::Unknown,
+    }
+}
+
+#[cfg(test)]
+mod disk_kind_tests {
+    use super::{Bus, DiskInfo, DiskKind, kind_from};
+
+    #[test]
+    fn what_windows_says_becomes_a_kind() {
+        let d = |seek, bus, removable, hmb| DiskInfo { seek_penalty: seek, bus, removable, host_memory_buffer_kib: hmb, model: None };
+        assert_eq!(kind_from(&d(Some(true), Some(Bus::Sata), false, None)), DiskKind::Hdd);
+        assert_eq!(kind_from(&d(None, Some(Bus::Usb), false, None)), DiskKind::Hdd, "a USB enclosure that doesn't say");
+        assert_eq!(kind_from(&d(None, Some(Bus::Usb), true, None)), DiskKind::UsbStick);
+        assert_eq!(kind_from(&d(Some(false), Some(Bus::Nvme), false, Some((0, 0)))), DiskKind::NvmeSsd);
+        assert_eq!(kind_from(&d(Some(false), Some(Bus::Nvme), false, Some((65536, 3292)))), DiskKind::DramlessSsd);
+        assert_eq!(kind_from(&d(Some(false), Some(Bus::Sata), false, None)), DiskKind::SataSsd);
+        assert_eq!(kind_from(&d(Some(false), Some(Bus::Usb), false, None)), DiskKind::SataSsd, "a USB SSD that says so");
+        assert_eq!(kind_from(&d(None, None, false, None)), DiskKind::Unknown);
+    }
+}
+
+/// One `IOCTL_STORAGE_QUERY_PROPERTY` on the volume of drive letter `path` (opened with no access rights: a property query needs
+/// none), `input` in, the bytes Windows wrote out.
+fn storage_query(path: &std::path::Path, input: &[u8], out_len: usize) -> Option<Vec<u8>> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+    use windows::Win32::System::IO::DeviceIoControl;
+    use windows::Win32::System::Ioctl::IOCTL_STORAGE_QUERY_PROPERTY;
+    let s = path.to_str()?;
+    let b = s.strip_prefix(r"\\?\").unwrap_or(s).as_bytes();
+    if b.len() < 2 || b[1] != b':' || !b[0].is_ascii_alphabetic() {
+        return None;
+    }
+    let dev = crate::wide::wide(format!(r"\\.\{}:", b[0] as char));
+    let mut out = vec![0u8; out_len.max(input.len())];
+    unsafe {
+        let h = CreateFileW(windows::core::PCWSTR(dev.as_ptr()), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None).ok()?;
+        let mut got = 0u32;
+        let ok = DeviceIoControl(
+            h,
+            IOCTL_STORAGE_QUERY_PROPERTY,
+            Some(input.as_ptr() as *const _),
+            input.len() as u32,
+            Some(out.as_mut_ptr() as *mut _),
+            out.len() as u32,
+            Some(&mut got),
+            None,
+        );
+        let _ = CloseHandle(h);
+        ok.map_err(|e| log::debug!("storage query: {e}")).ok()?;
+        out.truncate(got as usize);
+    }
+    Some(out)
+}
+
+fn u32_at(b: &[u8], at: usize) -> Option<u32> {
+    b.get(at..at + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]))
+}
+
+/// The disk under drive letter `path`: its bus, model, seek penalty and (NVMe) host memory buffer. No administrator rights.
+pub fn disk_info(path: &std::path::Path) -> DiskInfo {
+    let mut info = DiskInfo { seek_penalty: seek_penalty(path), removable: is_removable(path), ..Default::default() };
+    // StorageDeviceProperty (0), standard query: STORAGE_DEVICE_DESCRIPTOR
+    let q = [0u32.to_le_bytes(), 0u32.to_le_bytes(), [0; 4]].concat();
+    if let Some(d) = storage_query(path, &q, 1024) {
+        info.bus = u32_at(&d, 28).map(Bus::from_raw);
+        info.removable |= d.get(10).is_some_and(|&r| r != 0);
+        if let Some(off) = u32_at(&d, 16).filter(|&o| o > 0 && (o as usize) < d.len()) {
+            let name: Vec<u8> = d[off as usize..].iter().take_while(|&&c| c != 0).copied().collect();
+            let name = String::from_utf8_lossy(&name).trim().to_string();
+            info.model = (!name.is_empty()).then_some(name);
+        }
+    }
+    if info.bus == Some(Bus::Nvme) {
+        info.host_memory_buffer_kib = nvme_host_memory_buffer(path);
+    }
+    info
+}
+
+/// An NVMe drive's Identify Controller data, HMPRE and HMMIN (bytes 272 and 276, in 4 KiB units), through the storage stack's
+/// protocol-specific query (`StorageAdapterProtocolSpecificProperty`, `ProtocolTypeNvme`, `NVMeDataTypeIdentify`, CNS 1).
+fn nvme_host_memory_buffer(path: &std::path::Path) -> Option<(u32, u32)> {
+    const IDENTIFY_LEN: u32 = 4096;
+    const SPECIFIC_LEN: u32 = 40; // STORAGE_PROTOCOL_SPECIFIC_DATA
+    let mut q = Vec::with_capacity((8 + SPECIFIC_LEN + IDENTIFY_LEN) as usize);
+    q.extend_from_slice(&49u32.to_le_bytes()); // StorageAdapterProtocolSpecificProperty
+    q.extend_from_slice(&0u32.to_le_bytes()); // PropertyStandardQuery
+    for v in [3u32, 1, 1, 0, SPECIFIC_LEN, IDENTIFY_LEN, 0, 0, 0, 0] {
+        // ProtocolTypeNvme, NVMeDataTypeIdentify, CNS controller, sub value, data offset, data length, …
+        q.extend_from_slice(&v.to_le_bytes());
+    }
+    q.resize((8 + SPECIFIC_LEN + IDENTIFY_LEN) as usize, 0);
+    let d = storage_query(path, &q, q.len())?;
+    // STORAGE_PROTOCOL_DATA_DESCRIPTOR: Version, Size, then the specific data, whose offset counts from itself (byte 8)
+    let data_at = 8 + u32_at(&d, 8 + 16)? as usize;
+    let hmpre = u32_at(&d, data_at + 272)?;
+    let hmmin = u32_at(&d, data_at + 276)?;
+    Some((hmpre * 4, hmmin * 4))
+}
+
 #[cfg(test)]
 mod network_tests {
     use super::is_network_path;

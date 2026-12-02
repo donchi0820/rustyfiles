@@ -19,7 +19,7 @@
 //! again, and Explorer resets it by itself when it comes back. When the band is given back while there is still no shell, the work
 //! area that was there before is put back ([`WorkAreaKeeper::apply`] with no thickness).
 //!
-//! THE REAL PATH was run on the user's PC on 2026-11-23 (two monitors, no Explorer): set once per monitor, put back at the host's stop.
+//! THE REAL PATH was run on a real PC (two monitors, no Explorer): set once per monitor, put back at the host's stop.
 //! The tests show the rule [`permitted`] that [`SystemSetter`] asks before it calls Windows, and the keeper on a fake.
 
 use super::appcmd::{Shell, shell_now};
@@ -117,7 +117,7 @@ impl WorkAreaKeeper {
                 if work == want {
                     // Already as wanted. When it is not from this keeper (a host that ran before set it and was restarted: the work
                     // area outlives the process), it is adopted: the band is ours, or the islands would be placed from the shrunken
-                    // area and sit ABOVE their own band (seen on the user's PC after a restart of the dock with no Explorer). What was
+                    // area and sit ABOVE their own band (seen on a real PC after a restart of the dock with no Explorer). What was
                     // there before is not known then; with no shell the whole monitor is what is given back.
                     if self.applied.is_none() {
                         self.applied = Some(want);

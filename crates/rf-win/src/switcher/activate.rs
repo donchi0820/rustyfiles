@@ -10,9 +10,9 @@
 //!    hang the switcher), then wait up to 250 ms for it to stop being minimized (a minimized window cannot be brought forward).
 //!    When Windows REFUSES the restore, the window belongs to a program with more rights than ours (one that runs as administrator:
 //!    `ShowWindowAsync` answers false, error 5). Then the way Alt+Tab itself switches is used (`SwitchToThisWindow`), which the
-//!    window manager carries out itself and which restores the window. Measured on the user's PC, 2026-11-14, on a minimised window
+//!    window manager carries out itself and which restores the window. Measured on a real PC on a minimised window
 //!    of a program running as administrator: the restore was refused and the window stayed minimised; `SwitchToThisWindow` restored
-//!    it and put it in front. (The user: "docktaki bazı uygulamalara tıklayınca öne gelmiyorlar.")
+//!    it and put it in front.
 //! 3. `SetForegroundWindow`; when the window (or its root owner) is in front now AND is not cloaked: done. A cloaked window can be
 //!    "the foreground window" without anything to be seen (the shell cloaks a suspended Store app and the leftover frame of a
 //!    closed one); the call is given a moment (UNCLOAK_WAIT_MS) to uncloak it, as it does a restored suspended app, and if the

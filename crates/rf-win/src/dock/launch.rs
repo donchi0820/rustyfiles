@@ -164,7 +164,7 @@ pub enum Way {
 
 /// The decision of [`activate`]. A restore is refused for a window of a program that runs with more rights than ours (as
 /// administrator: `ShowWindowAsync` answers false, error 5), and a window that stays minimised cannot be brought forward by any
-/// foreground call. Measured on the user's PC, 2026-11-14 ("docktaki bazı uygulamalara tıklayınca öne gelmiyorlar"; the app was the
+/// foreground call. Measured on a real PC (the app was the
 /// one running as administrator): the restore was refused and the window stayed minimised, `SwitchToThisWindow` restored it and put
 /// it in front.
 pub fn way(minimized: bool, restore_taken: bool) -> Way {

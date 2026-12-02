@@ -1,13 +1,13 @@
 //! A program of rustyfiles does not keep its own installation folder as its working directory.
 //!
-//! WHY (2026-11-14, the user: "0.7.0 dan 0.7.2 ye güncellenmiyor"). The updater replaces the installed program by renaming its
+//! WHY (updates from 0.7.0 to 0.7.2 did not apply). The updater replaces the installed program by renaming its
 //! folder (`...\rustyfiles\current`), and Windows refuses to rename a folder that is some process's working directory (error 32,
 //! "used by another process"; tried in a scratch folder: a child whose working directory is the folder blocks the rename, and the
 //! rename goes through the moment the child ends). The installed shortcuts start rustyfiles IN that folder ("Start in":
 //! `...\current`), and so does the updater when it starts the program again. Everything the program starts without naming a folder
 //! inherits it: the window shown while an update is applied (a copy of the program run from the temporary folder, so the updater's
 //! own check for "processes running from the installation" does not see it), every document opened from a folder view, every app
-//! started from the dock. The updater's log on the user's PC: five of six updates that day gave up after ten tries with "one or more
+//! started from the dock. An updater's log: five of six updates that day gave up after ten tries with "one or more
 //! running processes prevented it" and started the old version again. Every version from 0.7.0-beta.1 (the first with the update
 //! window) to 0.7.3 has this.
 //!

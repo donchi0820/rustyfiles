@@ -86,7 +86,7 @@ pub fn is_borderless_popup(style: u32) -> bool {
 }
 
 /// Reads window information for any given HWND. `None` when there is none or it cannot be measured.
-fn window_info(h: windows::Win32::Foundation::HWND) -> Option<Foreground> {
+pub(crate) fn window_info(h: windows::Win32::Foundation::HWND) -> Option<Foreground> {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::System::Threading::GetCurrentProcessId;
     use windows::Win32::UI::WindowsAndMessaging::{GWL_STYLE, GetClassNameW, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId};

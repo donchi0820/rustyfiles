@@ -1,6 +1,5 @@
 //! A window of another program moved to a monitor, or brought inside its monitor's work area: two kinds of row in a dock icon's
-//! menu (the user, 2026-11-16: "docka şunu ekleyelim: Monitörde aç: 1, 2 ,3 butonları. pencerenin hangi monitöre taşıyabileceğimizi
-//! ayarlayabilelim. ekrana sığdır filan da olabilir").
+//! menu ("Monitörde aç: 1, 2, 3" for the monitors, and fit-to-screen).
 //!
 //! WHICH NUMBER A MONITOR HAS: the number in its device name (`\\.\DISPLAY2` is 2), which is the number Windows' display settings
 //! show for it in the usual case. A name with no number takes its place in the list.
@@ -9,7 +8,7 @@
 //! and the same share of the free room around it: a window in the middle of one monitor is in the middle of the other, one in a
 //! corner stays in that corner. A maximized window is maximized on the other monitor.
 //!
-//! AN APP THAT IS NOT RUNNING ("ekle bence", of starting one on a chosen monitor): nobody can tell another program where to open
+//! AN APP THAT IS NOT RUNNING (starting one on a chosen monitor): nobody can tell another program where to open
 //! its window. The app is started as always, and the first window of its program that was not there before ([`new_window_of`],
 //! waited for by [`wait_for_new_window`]) is moved to the monitor. The window is seen where the program opened it for a moment
 //! and then goes over. A program whose window belongs to another program than the one that was started (a launcher, a copy that

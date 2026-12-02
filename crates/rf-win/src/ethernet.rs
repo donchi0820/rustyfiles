@@ -1,5 +1,4 @@
-//! The wired network cards of this PC, on or off, and turning one on or off (the user, 2026-11-27: "sağ alttaki panelde ethernet
-//! bağlantısını aktif deaktif edebilelim").
+//! The wired network cards of this PC, on or off, and turning one on or off.
 //!
 //! WHY NOT THE NETWORK LIST. A card that is turned off is gone from the IP Helper's tables (`GetIfTable2`, `GetAdaptersAddresses`), so
 //! a tile built from them would vanish with the card and could never turn it back on. The cards are read from the device tree

@@ -79,7 +79,7 @@ pub fn list() -> anyhow::Result<Vec<App>> {
 
 /// Starts `app`: through the shell's own "open" of its All-apps entry, and when the shell refuses, by ourselves.
 ///
-/// With no Explorer running the shell answers that "open" with "class not registered" (0x80040154; seen on the user's PC while it
+/// With no Explorer running the shell answers that "open" with "class not registered" (0x80040154; seen while it
 /// ran on our dock alone: every entry of Start said it could not be started). The entry still tells what is behind it, so then the
 /// program or shortcut is started as a file, and a packaged app through its activation.
 pub fn launch(app: &App) -> anyhow::Result<()> {

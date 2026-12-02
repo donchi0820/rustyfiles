@@ -65,8 +65,7 @@ pub enum Tile {
 /// The connectivity tiles this machine gets, in their order. A tile whose source is not there (no Wi-Fi or Bluetooth radio, no
 /// battery, no network source) is left out, not shown dead; a source that has not answered yet (`None`) gets none either.
 ///
-/// A machine with a Wi-Fi radio has a Wi-Fi tile (the user, 2026-11-15, of a PC on a cable whose Wi-Fi was off: "wifi tuşu yok
-/// nedense"): the two radios first, then the network tile for a connection that is NOT Wi-Fi (the cable). There the network tile
+/// A machine with a Wi-Fi radio has a Wi-Fi tile (also on a PC on a cable whose Wi-Fi is off): the two radios first, then the network tile for a connection that is NOT Wi-Fi (the cable). There the network tile
 /// has nothing to say while the machine is on Wi-Fi or on nothing, and is left out. Without a Wi-Fi radio the network tile is the
 /// network's one tile and comes first, as before.
 pub fn tiles(net: Option<&NetworkSnapshot>, wifi: Option<&WifiSnapshot>, bt: Option<&BluetoothSnapshot>, battery: Option<&BatterySnapshot>) -> Vec<Tile> {
@@ -213,11 +212,10 @@ pub struct Layout {
 /// The sections a machine gets, top to bottom, without the bottom row (which is always there) and with nothing opened out: who
 /// uses the microphone, the tiles, what plays, the sound, the brightness.
 ///
-/// ONE ROW FOR THE THINGS OF ONE KIND (the user, 2026-11-15, of the panel that had a card for the speaker, one for the microphone
-/// and a slider for each display: "mesela mikrofonla hoparlör aynı satırda olur ama hangisine tıklarsan o genişler. monitörde de
-/// aynı. hem 3-4 monitörü olan adamın yeri çok dolmaz."): the speaker and the microphone are one card, the displays are one card,
+/// ONE ROW FOR THE THINGS OF ONE KIND (the panel had a card for the speaker, one for the microphone
+/// and a slider for each display, which took too much room with several monitors): the speaker and the microphone are one card, the displays are one card,
 /// and in each the one that was pressed has the slider while the others are a round button ([`Swap`]). The quick buttons stand in
-/// the bottom row, in the room beside the panel's own three ("burayı da değerlendirelim").
+/// the bottom row, in the room beside the panel's own three.
 fn base(s: &Shown) -> Vec<Section> {
     [
         s.in_use.then_some(Section::InUse),
@@ -233,9 +231,8 @@ fn base(s: &Shown) -> Vec<Section> {
 
 /// The panel's layout.
 ///
-/// A DETAIL TAKES THE PLACE OF OTHER SECTIONS, it is not added to them (the user, 2026-11-15: "ses aygıtlarına tıklayınca panelin
-/// genişlemesi yerine üstteki player ethernet ve blutooth alanlarının yerine genişlesin", and of the tiles: "onlar da aynı şekilde
-/// alta doğru genişleyebilir"). A list of devices opens out UPWARDS from its card (the outputs from the sound card, the inputs
+/// A DETAIL TAKES THE PLACE OF OTHER SECTIONS, it is not added to them (so the panel does not grow; a tile's detail opens downwards the same
+/// way). A list of devices opens out UPWARDS from its card (the outputs from the sound card, the inputs
 /// from the microphone's): its card stands where everything above that card was, and the card that was pressed stays where it
 /// is. A tile's list opens out DOWNWARDS: its card stands where everything under the tiles was, and the tiles stay. The card is as
 /// tall as the room it takes, so the panel keeps its height; its rows scroll when they are more than fit. ONLY when that room is
@@ -717,9 +714,9 @@ pub fn wifi_text(s: &WifiSnapshot, net: Option<&NetworkSnapshot>, w: Words) -> T
 }
 
 /// The Wi-Fi version, short ("6E", "7"): the standard of the connection in use while there is one, else the highest the card
-/// supports. (The owner, 2026-11-26: "wifi ve bluetooth'un yanına sürümlerini yazabilir miyiz? wi-fi 6E gibi"; at first it was the
+/// supports. (At first it was the
 /// connection's alone, as Windows' network properties and the quick settings of phones show it, and on a PC on Ethernet the tile then
-/// said nothing: "wifi sürümü yazmıyor". macOS's detailed Wi-Fi menu also tells the card's supported modes while not connected.)
+/// said nothing. macOS's detailed Wi-Fi menu also tells the card's supported modes while not connected.)
 pub fn wifi_tag(s: &WifiSnapshot) -> Option<String> {
     match s.standard {
         Some(st) if s.power == Power::On => Some(st.short()),
@@ -1002,7 +999,7 @@ mod tests {
         WifiSnapshot { available: true, power, networks, listing: Listing::Ok, standard: None, card_generation: None }
     }
 
-    /// The tiles name the Wi-Fi standard of the connection in use and the Bluetooth adapter's version (the owner, 2026-11-26).
+    /// The tiles name the Wi-Fi standard of the connection in use and the Bluetooth adapter's version.
     #[test]
     fn the_titles_name_the_wifi_standard_in_use_and_the_bluetooth_version() {
         use rf_win::sysstatus::wifi::Standard;
@@ -1046,7 +1043,7 @@ mod tests {
     fn a_machine_with_a_wifi_radio_has_a_wifi_tile_and_the_cable_keeps_its_own() {
         let b = bt(Power::On, &[]);
         let off = wifi(Power::Off, &[]);
-        // on a cable with Wi-Fi off (the user's PC): the two radios, then the cable
+        // on a cable with Wi-Fi off (a desktop PC): the two radios, then the cable
         assert_eq!(tiles(Some(&net(Link::Ethernet, Reach::Internet)), Some(&off), Some(&b), None), vec![Tile::Wifi, Tile::Bluetooth, Tile::Network]);
         // on Wi-Fi, or on nothing: the network tile would repeat the Wi-Fi tile or say nothing, and is left out
         let on = wifi(Power::On, &[("Ev", 4, true)]);
@@ -1072,7 +1069,7 @@ mod tests {
 
     #[test]
     fn a_detail_takes_the_place_of_what_it_opens_over_and_the_panel_keeps_its_height() {
-        // the user's PC: three tiles (two rows), something playing, sound, brightness
+        // a typical desktop PC: three tiles (two rows), something playing, sound, brightness
         let all = Shown { tiles: 3, media: true, sound: true, brightness: 1, detail: None, ..Default::default() };
         let above = 2.0 * TILE_H + GAP + GAP + MEDIA_H;
         let below = MEDIA_H + GAP + SOUND_H + GAP + BRIGHTNESS_H;
@@ -1143,7 +1140,7 @@ mod tests {
         assert!(height_at(&small, 0.5) > height(&quiet) && height_at(&small, 0.5) < height(&small));
     }
 
-    /// "o panelde birinden biri veya daha fazlası eksik olabilir. orası dinamik çalışması lazım" (the user, 2026-11-15): whatever
+    /// The panel is dynamic: whatever
     /// a machine has and has not, a detail has a place, a folded detail is the panel without one, and an open one never makes the
     /// panel shorter.
     #[test]
@@ -1474,7 +1471,7 @@ mod tests {
     fn the_network_tile_says_what_the_machine_is_connected_through_in_both_languages() {
         let eth = net(Link::Ethernet, Reach::Internet);
         assert_eq!(network_text(&eth, TR), TileText { title: "Ethernet".into(), subtitle: "Bağlı".into(), active: true });
-        // a PC with a wired card: its tile, which turns the card on and off (the user, 2026-11-27)
+        // a PC with a wired card: its tile, which turns the card on and off
         assert_eq!(wired_text(false, Some(&eth), TR), TileText { title: "Ethernet".into(), subtitle: "Kapalı".into(), active: false });
         assert_eq!(wired_text(true, Some(&eth), TR).subtitle, "Bağlı");
         assert!(wired_text(true, Some(&eth), TR).active);

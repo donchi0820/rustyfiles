@@ -2,9 +2,8 @@
 //! use, so the switch here and the switch there are the same switch.
 //!
 //! WAS NOT DONE at first. The notes of `network` and `bluetooth` said `Radio.SetStateAsync` was "not found solid for a program with
-//! no package identity", and it had not been tried, because trying it changes the user's radios. Then the user asked for the
-//! control centre's buttons to work (2026-11-15: "bluetooth ve ağ butonu da işlevli olsun tıklayınca sadece ayarları açmak
-//! yerine"), and it was tried on a PC whose Wi-Fi was off and unused: see the test at the end, run by hand.
+//! no package identity", and it had not been tried, because trying it changes the user's radios. Then the control centre's buttons
+//! were to work instead of only opening the settings, and it was tried on a PC whose Wi-Fi was off and unused: see the test at the end, run by hand.
 //!
 //! A switch is the user's click and nothing else. It is made on a thread of its own ([`set`]): `RequestAccessAsync` and
 //! `SetStateAsync` answer after a second or so, and waiting for a WinRT answer is not something the interface's thread may do.

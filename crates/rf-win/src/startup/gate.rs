@@ -92,7 +92,7 @@ mod tests {
 
     #[test]
     fn on_this_machine_the_real_question_can_be_asked_without_side_effects() {
-        // The answer depends on the machine (a development PC runs Explorer: Err); the call must simply return.
+        // The answer depends on the machine (a PC that runs Explorer: Err); the call must simply return.
         let _ = ShellModeToken::detect();
     }
 }

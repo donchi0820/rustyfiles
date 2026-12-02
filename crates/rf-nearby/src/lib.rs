@@ -718,7 +718,7 @@ impl Inner {
             && own.1 > 0
             && link.1 > 0
         {
-            // (and 15% under that: the owner compared it with real transfers and found it high, 2026-11-18)
+            // (and 15% under that: compared with real transfers, the estimate was found high)
             let mbps = (f64::from(own.1) * a).min(f64::from(link.1) * b) * LINK_MARGIN;
             return ((mbps * 1e6 / 8.0) as u64, EstimateSource::Link, rtt);
         }

@@ -1,4 +1,4 @@
-//! Reordering the dock's icons by dragging (a user's report: "dockta simgelerin yerini değiştiremiyorum"). Pure: the pointer, the slots
+//! Reordering the dock's icons by dragging. Pure: the pointer, the slots
 //! and the clock are arguments, so the rules and the state of a drag are tested without a window. `middle.rs` feeds it the pointer and
 //! draws what it says; the model's order and the pin file are changed by what [`Drag::finish`] returns.
 //!

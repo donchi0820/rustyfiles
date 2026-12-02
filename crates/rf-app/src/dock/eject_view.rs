@@ -1,7 +1,7 @@
 //! Safe removal, in a panel of our own: the right island's removal button opens it, each removable drive has a row with its
 //! letter, its label and a "Çıkar" button, and a drive that is in use says so in its row.
 //!
-//! The user asked for it as OUR window ("aygıt çıkarma bizim penceremiz ile olsun"), not Windows' own notification icon and its
+//! It is OUR window, not Windows' own notification icon and its
 //! menu, which reach a taskbar that is not Explorer's only by luck. The drives are read by the right island (every few seconds,
 //! off the UI thread) and kept in [`Removables`]; this view draws them and ejects one the way the file manager does
 //! (`rf_win::volume::eject`: the shell's own verb, on the shell thread).

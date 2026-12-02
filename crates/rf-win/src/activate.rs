@@ -2,7 +2,7 @@
 //! jump-list tasks, the Start panel's All apps entries when the shell refuses).
 //!
 //! The application activation manager (`IApplicationActivationManager::ActivateApplication`) is what the shell itself calls for such an
-//! app. Measured on the user's PC with NO Explorer: the call starts the app and then does not return (the app's window was up, the call
+//! app. Measured on a PC with NO Explorer: the call starts the app and then does not return (the app's window was up, the call
 //! still out after 40 s). So the call is made on a thread of its own, never on the caller's (the dock's click handlers and the shared
 //! shell thread must not hang), and the answer is waited for only [`ACTIVATION_WAIT`]:
 //!

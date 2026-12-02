@@ -16,7 +16,7 @@ use crate::t;
 use crate::theme::{self, Palette};
 
 /// The bar that lies over the content (a picture, a video) is shown only while the pointer is in the window's top strip, where the
-/// bar is (the user: "sadece üst bar hoverda görünsün"). While it is shown, the pointer's place is looked at this often ...
+/// bar is. While it is shown, the pointer's place is looked at this often ...
 const BAR_WATCH: Duration = Duration::from_millis(120);
 /// ... and the bar goes when this many looks in a row found the pointer away: about a third of a second, so a pointer that slips
 /// under the bar and comes back does not make it blink.
@@ -478,7 +478,7 @@ impl LookWindow {
             .active(|s| s.bg(p.pressed))
             // The button lies on the bar's drag area, which is a caption to Windows. A press there that nobody stops goes to Windows'
             // own caption handling, which waits to see whether the window is being dragged and swallows the release: the click never
-            // came (the user: "üstte tut seçeneği kapatılmıyor"). Stopped here, the press is the button's alone and the release
+            // came (the always-on-top button could not be switched off). Stopped here, the press is the button's alone and the release
             // arrives; the rest of the bar still drags the window.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(Icon::new(icon).size(px(16.)))
@@ -501,6 +501,13 @@ impl LookWindow {
             .child(self.button("look-top", L::Layers, t!("Üstte tut").into(), self.topmost, p).on_click(cx.listener(|v, _, _, cx| {
                 let on = !v.topmost;
                 v.set_topmost(on, cx);
+                // remembered for the next preview too: the choice is made here, not only in Settings (Discord, 2026-12-02)
+                if cx.try_global::<super::config::LookSettings>().is_some_and(|s| s.look_topmost != on) {
+                    cx.update_global::<super::config::LookSettings, _>(|s, _| {
+                        s.look_topmost = on;
+                        s.save();
+                    });
+                }
             })))
             .child(self.button("look-share", L::Share, t!("Paylaş").into(), false, p).on_click(cx.listener(|v, _, window, cx| v.share(window, cx))))
             .child(
@@ -698,7 +705,7 @@ impl Render for LookWindow {
                     // A press on the bar is not also a press on the content under it (the pin button paused the video). The bar takes
                     // the mouse by OCCLUDING the content, not by stopping the press: a press on the bar's drag area reaches Windows as
                     // a press on a caption only when nobody stopped it (the toolkit answers the message itself otherwise), and with
-                    // the press stopped the window of a picture or a video could not be moved by its bar (the user's report).
+                    // the press stopped the window of a picture or a video could not be moved by its bar.
                     // (When the bar comes and goes is `pointer_moved` and `watch_bar`.)
                     d.child(div().absolute().inset_0().child(content)).when_some(bar, |d, bar| d.child(div().absolute().top_0().left_0().right_0().occlude().child(bar)))
                 } else {

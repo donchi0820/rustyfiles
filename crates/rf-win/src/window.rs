@@ -206,9 +206,29 @@ pub fn set_owner(hwnd: isize, owner: isize) {
 pub fn raise_above_owner(hwnd: isize) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos};
+    // An owner that is "always on top" (Prism's Download File dialog, any pinned window) lies in the topmost band: HWND_TOP only
+    // reaches the top of the normal band, under it. Windows' own dialog, created with that owner, is made topmost with it; ours
+    // gets its owner afterwards, so it joins the topmost band here.
+    let owner = owner_of(hwnd);
+    let after = if owner != 0 && owner_chain_topmost(owner) { HWND_TOPMOST } else { HWND_TOP };
     unsafe {
-        let _ = SetWindowPos(HWND(hwnd as *mut _), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        let _ = SetWindowPos(HWND(hwnd as *mut _), Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
+}
+
+/// Whether `hwnd` or any window that owns it (up the chain) is "always on top".
+pub fn owner_chain_topmost(hwnd: isize) -> bool {
+    let mut h = hwnd;
+    for _ in 0..16 {
+        if h == 0 {
+            return false;
+        }
+        if is_topmost(h) {
+            return true;
+        }
+        h = owner_of(h);
+    }
+    false
 }
 
 /// Makes a window usable again (EnableWindow): a dialog disables its owner while it is open.
@@ -292,8 +312,12 @@ fn bring_to_front_inner(hwnd: isize, alt_tap: bool) {
             // no keyboard focus granted: at least on top of every other window
             use windows::Win32::UI::WindowsAndMessaging::{HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos};
             let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW;
+            let was_topmost = is_topmost(hwnd);
             let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
-            let _ = SetWindowPos(h, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags);
+            // (a window that was topmost already, such as a picker above an always-on-top app, stays so)
+            if !was_topmost {
+                let _ = SetWindowPos(h, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags);
+            }
         }
     }
 }

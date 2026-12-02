@@ -42,7 +42,7 @@ pub const LEAVE_HOLD_MS: u32 = 1500;
 
 /// When notification `i` of `n` that leave together starts to go, ms after the first.
 ///
-/// WHY (the user): "temizleye basınca da bildirimler bir bir animasyonla gitsin". They all vanished in the same frame, the moment
+/// WHY: clearing should animate the notifications away one by one. They all vanished in the same frame, the moment
 /// Windows had removed them.
 pub fn leave_delay(i: usize, n: usize) -> u32 {
     if n <= 1 {

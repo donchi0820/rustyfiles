@@ -2,8 +2,7 @@
 //! and one for each quick button, lit while that thing is shown; a click hides it or shows it again. The names and the rule for the
 //! list are `cc_model` (`PARTS`, `Quick`, `with_hidden`, tested there); this file only draws them and writes `dock_cc_hidden`.
 //!
-//! WHY (the user, 2026-11-15, when the panel got everything Windows' quick settings and macOS's Control Centre have: "hepsini
-//! ekleyelim. ama isteyen orayı minimalize edebilsin de."): a panel that has everything is too much for whoever wants the volume
+//! WHY (the panel has everything Windows' quick settings and macOS's Control Centre have, and the rest can be hidden): a panel that has everything is too much for whoever wants the volume
 //! and nothing else. Everything is shown until it is hidden here, and what a machine does not have (a battery, a Wi-Fi radio) is
 //! never shown whatever this list says.
 //!

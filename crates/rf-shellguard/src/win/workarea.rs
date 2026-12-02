@@ -50,7 +50,7 @@ pub fn set_work_area(rect: [i32; 4]) -> Result<(), String> {
 
 /// Holds the work area of a monitor for a host that keeps Explorer's taskbar hidden.
 ///
-/// WITHOUT the change broadcast, unlike [`set_work_area`]. Measured on the user's PC (Windows 11 build 26300, two monitors, both
+/// WITHOUT the change broadcast, unlike [`set_work_area`]. Measured on a real PC (Windows 11 build 26300, two monitors, both
 /// taskbars hidden): set with `SPIF_SENDCHANGE`, both monitors were back at Explorer's own rectangles 290 ms later, every time (it
 /// answers the broadcast by working its taskbars' strips out again, hidden or not); set without it, both rectangles were still
 /// ours a minute later. The price, also measured: without the broadcast the maximized windows stay at their old size. Moving them

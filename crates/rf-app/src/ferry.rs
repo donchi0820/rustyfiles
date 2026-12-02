@@ -541,8 +541,7 @@ fn on_toast(arg: &str, cx: &mut App) {
     }
 }
 
-/// A trusted device's files started coming in without a question: said in a toast, with Windows' notification sound, so the user knows
-/// (the user asked for it). Without toasts, the sound alone.
+/// A trusted device's files started coming in without a question: said in a toast, with Windows' notification sound, so the user knows. Without toasts, the sound alone.
 fn incoming_started(offer: &Offer, cx: &mut App) {
     let what = match offer.names.len() {
         0 => crate::i18n::items(offer.file_count as usize),
@@ -1007,7 +1006,7 @@ pub(crate) fn page(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
 }
 
 /// Settings > Ferry was drawn in `window`. While it is on screen this PC is seen by everyone, the way a Mac is while Finder's AirDrop
-/// window is open (the user asked for both platforms): the first drawing remembers the visibility and sets Everyone, and when the
+/// window is open (on both platforms): the first drawing remembers the visibility and sets Everyone, and when the
 /// page has not been drawn for [`PAGE_GONE`] (left, another tab, the window closed or minimized) the remembered value comes back, if
 /// it is still Everyone. A choice in the list, or the ten-minute fall-back, is kept instead.
 pub(crate) fn page_seen(window: AnyWindowHandle, cx: &mut App) {

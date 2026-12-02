@@ -18,7 +18,7 @@
 //!
 //! REMOVING. `RemoveNotification(id)` and `ClearNotifications()` are documented calls of the same class; whether they take effect for
 //! a program without package identity was not known when this was written (the probe of the research did not call them: they
-//! change the user's list), so they were first shipped OFF. The user tried the panel, missed the clearing and asked for it: they are
+//! change the user's list), so they were first shipped OFF. Trying the panel showed that the clearing was missed: they are
 //! ON now ([`removal_enabled`]; `RUSTYFILES_TOASTS_REMOVE=0` turns them off). The panel offers the small x and "clear all" only
 //! while [`RemoveWatch`] has not caught them doing nothing, and a call that returns an error hides them at once: if Windows does
 //! not obey a program without package identity, the x simply goes away after the first try. In the made-up mode (below) they work

@@ -6,15 +6,13 @@
 //!   one (white would not show there). The colours are [`GRADIENT_FROM`], [`GRADIENT_TO`] and their `_LIGHT` pair, the only place to
 //!   tune them. The toolkit fills one shape with one gradient, so each square gets the piece of the big gradient that its place has
 //!   ([`square_stops`]); next to each other the four pieces read as one gradient.
-//! * NO PLATE: nothing is drawn behind the logo (the user, 2026-11-30: a plate behind it read as a separate glass box; the dock's
+//! * NO PLATE: nothing is drawn behind the logo (a plate behind it read as a separate glass box; the dock's
 //!   other icons have none either). The logo itself answers.
-//! * THE MOTION (the user, 2026-11-30: "the squares should move on their own, something cool"; then: "less gap, the gap only in
-//!   the animation and that is it"): every square has its own size and its own SPREAD, how far it stands out from the middle, and
+//! * THE MOTION (the squares move on their own, and the gap is there only in the animation): every square has its own size and its own SPREAD, how far it stands out from the middle, and
 //!   the logo its GLOW. The three diagonals (top left; top right and bottom left; bottom right) follow each other [`STAGGER_MS`]
 //!   apart, so every move runs over the logo as a wave from the top left. At rest, under the pointer and while the Start panel is
 //!   open the squares are in their place: the gap opens only while a press or a release moves them.
-//!   - under the pointer the squares grow a little ([`HOVER_SCALE`]) and nothing else (the user, 2026-11-30: "on hover only the
-//!     growth"); the logo is lit only while the Start panel is open;
+//!   - under the pointer the squares grow a little ([`HOVER_SCALE`]) and nothing else; the logo is lit only while the Start panel is open;
 //!   - pressed, the squares close the gap and shrink ([`SPREAD_PRESSED`], [`PRESS_SCALE`]): for a moment the logo is one small tile;
 //!   - released, they burst out a little past their place ([`SPREAD_OVERSHOOT`], [`OVERSHOOT`]) and close again in about
 //!     [`RELEASE_MS`], at the size under the pointer.
@@ -35,8 +33,7 @@ use super::look::Tint;
 
 // ---------------------------------------------------------------- the numbers (all in one place)
 
-/// The gradient's colour at the top left of the logo on the dark glass, 0xRRGGBB: white (the user, 2026-11-30: "a soft gradient
-/// white" instead of the blue).
+/// The gradient's colour at the top left of the logo on the dark glass, 0xRRGGBB: white (instead of the blue).
 pub const GRADIENT_FROM: u32 = 0xFFFFFF;
 /// The gradient's colour at the bottom right of the logo on the dark glass: a soft silver blue.
 pub const GRADIENT_TO: u32 = 0xB9C6D8;

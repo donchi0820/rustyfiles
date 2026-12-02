@@ -88,7 +88,7 @@ pub struct Layout {
 
 impl Layout {
     /// The field's width when the glass has grown by `u` (the glass's own progress, 0 to 1): the island's own field at 0, the whole
-    /// row at 1, so the field widens with the glass and narrows with it (the user: when Start opens the search field widens too).
+    /// row at 1, so the field widens with the glass and narrows with it (when Start opens, the search field widens too).
     pub fn field_width(&self, u: f32) -> f32 {
         self.field[2] + (self.field_wide - self.field[2]) * u.clamp(0.0, 1.0)
     }

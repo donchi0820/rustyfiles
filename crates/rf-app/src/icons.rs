@@ -215,8 +215,17 @@ pub fn has_sure_thumbnail(e: &Entry) -> bool {
 /// one that has none looks as it did before. Not programs and shortcuts: those keep their own icons (a shortcut's "thumbnail"
 /// would be its target's).
 pub fn may_have_thumbnail(e: &Entry) -> bool {
-    !e.is_dir() && !e.is_cloud_placeholder() && !has_sure_thumbnail(e) && category(e) != Category::Executable && rf_win::thumbs::has_provider(&e.ext)
+    !e.is_dir()
+        && !e.is_cloud_placeholder()
+        && !has_sure_thumbnail(e)
+        && category(e) != Category::Executable
+        && (rf_win::thumbs::has_provider(&e.ext) || PACKAGED_PROVIDERS.contains(&&*e.ext))
 }
+
+/// Types whose thumbnail provider comes inside a packaged (MSIX) app: the registry the provider check reads does not name it, but
+/// the shell finds and uses it (discussion 731: Affinity's files were pictured in File Explorer and stayed icons here). A file of
+/// such a type without the app installed only costs one question to the shell.
+const PACKAGED_PROVIDERS: &[&str] = &["af", "afdesign", "afphoto", "afpub", "aftemplate"];
 
 pub fn icon_for(cat: Category) -> L {
     use Category::*;

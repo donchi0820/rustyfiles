@@ -1,6 +1,6 @@
 //! The code editors installed on this machine, for the "Open in editor" button (Settings > Developer tools).
 //!
-//! WHY (the user, 2026-11-16: "geliştirici araçları bölümünde antigravity, cursor, kiro vs. otomatik algılasa mı?"). The button
+//! WHY: the button
 //! knew one editor, VS Code, and that only as `code` on the PATH: on a machine with another editor it did nothing until the user
 //! had found the editor's exe by hand. Now the editors we know by name are looked for in the two places their installers leave
 //! them: their folder under a programs folder, and their uninstall entry (which also finds one installed somewhere else).

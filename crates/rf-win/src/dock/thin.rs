@@ -3,10 +3,9 @@
 //! clock of their own: the app feeds them facts and the time, and every rule has a test.
 //!
 //! WHAT IS THIN. The middle island's GLASS is `SIDE_HEIGHT` high (the same line as the other two: all three bottoms are the same
-//! `MARGIN_BOTTOM` above the work area's bottom) and its icons are `THIN_ICON` instead of `ICON_REST`. The icons keep their CENTRES,
-//! so the island is exactly as wide as it was and nothing beside it moves; only the glass lowers its top and the icons shrink in place.
-//! That is also what keeps "the icon the user aims at stays under the pointer" true while the dock grows: horizontally nothing moves, and
-//! the icons grow up from the same baseline the magnification uses.
+//! `MARGIN_BOTTOM` above the work area's bottom) and its icons are `THIN_ICON` instead of `ICON_REST`. The row contracts around its
+//! centre as the icons shrink, keeping the gaps and edge padding from the full layout. Its neighbours stay in place and the icons
+//! grow up from the same baseline the magnification uses.
 //!
 //! THE FIVE RULES (each is a type below):
 //! 1. [`Follower`]: thin or full from (setting, a maximised window seen, pointer near, something open). It goes back to thin the
@@ -19,6 +18,8 @@
 //!    dock: [`docked_under`]).
 //! 5. [`Squeeze`]: the numbers of every moment between thin and full, and [`glass_height_px`] for the device pixels.
 
+use super::hover::Slot;
+use super::magnify::Frame;
 use super::layout::{ICON_REST, MARGIN_BOTTOM, MIDDLE_HEIGHT, MIDDLE_RESERVE, Rect, SIDE_HEIGHT, px};
 
 /// The thin dock's glass height: the side islands', so the three stand on one line and are one height.
@@ -72,7 +73,7 @@ pub struct Squeeze {
     pub grow: f32,
     /// The glass's height, dock units.
     pub glass_h: f32,
-    /// What an icon's rest size is multiplied by (the icon keeps its centre).
+    /// What an icon's rest size is multiplied by.
     pub icon: f32,
 }
 
@@ -90,6 +91,36 @@ impl Squeeze {
             return Squeeze::FULL;
         }
         Squeeze { grow: g, glass_h: lerp(THIN_HEIGHT, MIDDLE_HEIGHT, g), icon: lerp(THIN_ICON / ICON_REST, 1.0, g) }
+    }
+
+    /// How much width the icons give back at this squeeze. Separators and gaps keep their existing widths.
+    pub fn removed_width(&self, slots: &[Slot], spans: &[(f32, f32)]) -> f32 {
+        slots.iter().zip(spans).filter(|(slot, _)| **slot == Slot::Icon).map(|(_, &(_, w))| w * (1.0 - self.icon)).sum()
+    }
+
+    /// Contract the row around its centre, preserving its gaps and edge padding even on a narrow display.
+    pub fn compact_frame(&self, frame: &Frame, slots: &[Slot]) -> Frame {
+        if self.is_full() {
+            return frame.clone();
+        }
+        let removed = self.removed_width(slots, &frame.spans);
+        let mut shift = removed / 2.0;
+        let spans = frame.spans.iter().zip(slots).map(|(&(x, w), slot)| {
+            let next_w = if *slot == Slot::Icon { w * self.icon } else { w };
+            let next_x = x + shift;
+            shift -= w - next_w;
+            (next_x, next_w)
+        }).collect();
+        Frame { spans, left: frame.left + removed / 2.0, width: frame.width - removed }
+    }
+
+    /// Map a cursor in the compact row back into the full resting row for the existing magnification bell.
+    pub fn rest_pointer_x(&self, x: f32, width: f32, slots: &[Slot], rest: &[(f32, f32)]) -> f32 {
+        if self.is_full() {
+            return x;
+        }
+        let compact = width - self.removed_width(slots, rest);
+        if compact > 0.0 { width / 2.0 + (x - width / 2.0) * width / compact } else { x }
     }
 
     pub fn is_full(&self) -> bool {
@@ -112,7 +143,7 @@ pub fn glass_height_px(sq: &Squeeze, unit: f32, full_px: f32) -> f32 {
     lerp(px(THIN_HEIGHT, unit) as f32, full_px, sq.grow)
 }
 
-/// The glass rectangle of the thin dock: the full one's bottom edge, the side islands' height.
+/// The full horizontal extent at the thin dock's height. The view narrows the actual glass to its compact row.
 pub fn thin_glass(full: Rect, unit: f32) -> Rect {
     Rect { top: full.bottom - px(THIN_HEIGHT, unit), ..full }
 }
@@ -136,6 +167,14 @@ pub struct Zone {
 }
 
 impl Zone {
+    /// Restrict entry to the actual compact row while retaining the full-width region for a grown dock.
+    pub fn set_entry_width(&mut self, full: Rect, width: i32) {
+        let width = width.clamp(0, full.width().max(0));
+        let left = full.left + (full.width() - width) / 2;
+        self.enter.left = left;
+        self.enter.right = left + width;
+    }
+
     /// The pointer is in the area that keeps a grown dock grown.
     pub fn contains(&self, x: i32, y: i32) -> bool {
         self.near.contains(x, y) && !self.left.contains(x, y) && !self.right.contains(x, y)
@@ -250,7 +289,7 @@ impl Follower {
 /// WHY IT DOES NOT FOLLOW THE WINDOWS. It did until 2026-11-13: the full band, and the thin one while a maximised window was there.
 /// But a window is maximised INTO the work area of that moment. With the full band in force it stopped at the full band's edge; the
 /// dock went thin, the band followed, and the window had to be moved a second time into the room the dock had given up. The user saw
-/// a gap under the window that closed a moment later ("böyle boşluk oluyor sonra kapanıyor ... 2 adımda kapanıyor"). No wait is short
+/// a gap under the window that closed a moment later. No wait is short
 /// enough for that: the first size is the system's and it is there before any event about it. With the thin band in force beforehand
 /// the window arrives where it stays, and nothing is moved afterwards: not that window, not the other maximised ones, not the
 /// desktop's icons.
@@ -821,7 +860,7 @@ mod tests {
             assert_eq!(thin.top, i.left.top, "the same height as the left island at unit {unit}");
             assert_eq!(thin.top, i.right.top);
             assert_eq!(thin.height(), i.left.height());
-            assert_eq!((thin.left, thin.right), (i.middle.left, i.middle.right), "as wide as it was: nothing beside it moves");
+            assert_eq!((thin.left, thin.right), (i.middle.left, i.middle.right), "the full horizontal extent is kept for the near zone");
             // and the device height the view draws is the same number of pixels
             let sq = Squeeze::at(0.0);
             assert_eq!(glass_height_px(&sq, unit, i.middle.height() as f32), i.left.height() as f32);

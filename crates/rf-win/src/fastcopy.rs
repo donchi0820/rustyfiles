@@ -496,10 +496,16 @@ fn hold_source(src: &Path) -> Option<std::fs::File> {
     std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ_WRITE).open(src).ok()
 }
 
+/// Sources at least this big are held while they are copied ([`hold_source`]).
+const HOLD_MIN: u64 = 1 << 20;
+
 /// `restart`: carry on a restartable copy into an existing partial `dst`.
 fn copy_file(src: &Path, dst: &Path, size: u64, run: &Run, restart: bool) -> windows::core::Result<()> {
-    // (let go when this returns: a move deletes the source after it)
-    let _held = hold_source(src);
+    // (let go when this returns: a move deletes the source after it). Only a file big enough to take a while is held: the second
+    // handle more than doubled the time of each small file (10,000 files of 4 KB to another NVMe: 2.46 s held, 1.03 s not;
+    // robocopy /MT:16 0.97 s), most likely because CopyFile2 then can't take its oplock on the source, and a file copied in well
+    // under a millisecond has no time to be deleted halfway (issue 608 was about big files).
+    let _held = (size >= HOLD_MIN).then(|| hold_source(src)).flatten();
     let (s, d) = (long_path(src), long_path(dst));
     // Buffered, like Explorer: unbuffered writes of big files measured twice as slow
     // (1 GB: 755 ms against Windows' 348 ms; buffered 285 against 265).
@@ -1259,28 +1265,53 @@ fn same_volume(a: &Path, b: &Path) -> bool {
     root(a).is_some() && root(a) == root(b)
 }
 
+/// The kinds chosen by hand for drives (Settings › Advanced), by volume key ("E:"): they win over what Windows reports.
+static DISK_OVERRIDES: std::sync::RwLock<Vec<(String, crate::drives::DiskKind)>> = std::sync::RwLock::new(Vec::new());
+
+/// Sets the hand-chosen disk kinds (the app, before each transfer).
+pub fn set_disk_overrides(list: Vec<(String, crate::drives::DiskKind)>) {
+    *DISK_OVERRIDES.write().unwrap_or_else(|e| e.into_inner()) = list;
+}
+
+/// The kind of disk the engine sizes its work for at `p`: the one chosen by hand, or what Windows reports.
+pub fn kind_for(p: &Path) -> crate::drives::DiskKind {
+    let key = volume_key(p);
+    let chosen = DISK_OVERRIDES.read().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| k.eq_ignore_ascii_case(&key)).map(|(_, kind)| *kind);
+    chosen.unwrap_or_else(|| crate::drives::disk_kind(p))
+}
+
+/// How many files at once on a kind of disk, with `cores` processor threads. A spinning disk takes one (two make its head jump
+/// between them); removable media, network shares and unknown disks two; a SATA SSD up to 8; an NVMe SSD up to 16. A DRAM-less NVMe
+/// drive takes as many as one with DRAM: measured with 10,000 small files on one (WD Blue SN5000), 16 at once was fastest (4.1 s,
+/// 8 at once 5.7 s, 4 at once 9.5 s).
+pub fn threads_for_kind(kind: crate::drives::DiskKind, cores: usize) -> usize {
+    use crate::drives::DiskKind::*;
+    match kind {
+        Hdd => 1,
+        UsbStick | Network | Unknown => 2,
+        SataSsd => cores.clamp(4, 8),
+        NvmeSsd | DramlessSsd => cores.clamp(4, 16),
+    }
+}
+
 /// Parallel copies pay off on SSDs. A spinning disk on either side copies ONE file at a time: two at once already make its head
 /// jump between them, and the copy turns from sequential into random reads (issue 679: an HDD and an HDD-backed NAS were much slower
-/// than Explorer). Network shares (whose disks we can't ask about) and USB sticks take two.
+/// than Explorer). So does a USB disk that does not say what it is (most likely a spinning one in an enclosure). Network shares
+/// (whose disks we can't ask about) and USB sticks take two.
 fn threads_for(sources: &[PathBuf], dest: &Path) -> usize {
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
     let paths = sources.iter().map(PathBuf::as_path).chain(std::iter::once(dest));
-    let mut slow = false;
-    // once per drive or share (5,000 files selected in one folder asked the same disk 5,000
-    // times, each a volume open and a query, before the first byte)
+    // the fewest any side allows; once per drive or share (5,000 files selected in one folder asked the same disk 5,000 times,
+    // each a volume open and a query, before the first byte)
+    let mut most = cores.clamp(4, 16);
     let mut seen = std::collections::HashSet::new();
     for p in paths {
         if !seen.insert(volume_key(p)) {
             continue;
         }
-        match crate::drives::seek_penalty(p) {
-            Some(true) => return 1,
-            Some(false) => {}
-            None => slow = true,
-        }
-        slow |= crate::drives::is_removable(p);
+        most = most.min(threads_for_kind(kind_for(p), cores));
     }
-    if slow { 2 } else { cores.clamp(4, 16) }
+    most
 }
 
 /// The drive (`C:`) or share (`\\server\share`) a path is on, to ask about each once.
@@ -1325,6 +1356,21 @@ mod tests {
         std::fs::remove_file(&src).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn each_kind_of_disk_gets_its_number_of_files_at_once() {
+        use crate::drives::DiskKind::*;
+        assert_eq!(super::threads_for_kind(Hdd, 32), 1);
+        assert_eq!(super::threads_for_kind(UsbStick, 32), 2);
+        assert_eq!(super::threads_for_kind(Network, 32), 2);
+        assert_eq!(super::threads_for_kind(SataSsd, 32), 8);
+        assert_eq!(super::threads_for_kind(NvmeSsd, 32), 16);
+        assert_eq!(super::threads_for_kind(DramlessSsd, 2), 4);
+        // a kind chosen by hand wins over what Windows says
+        super::set_disk_overrides(vec![("Q:".into(), Hdd)]);
+        assert_eq!(super::kind_for(std::path::Path::new(r"q:\x\y")), Hdd);
+        super::set_disk_overrides(Vec::new());
+    }
+
     #[test]
     fn volume_keys_group_by_drive_and_share() {
         use super::volume_key;

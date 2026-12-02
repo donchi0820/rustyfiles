@@ -220,7 +220,7 @@ pub fn rename(path: &Path, new_name: &str) -> anyhow::Result<bool> {
         return Ok(true);
     }
     // First with the shell's error windows off: an item another program holds comes back as `InUse`, and the app says so in its own
-    // window, naming the programs (the user, 2026-12-01: Windows' "Folder In Use" came up instead of ours). Any other failure (a folder
+    // window, naming the programs (Windows' "Folder In Use" came up instead of ours). Any other failure (a folder
     // that needs administrator rights) goes through the shell's own windows again, as before.
     let tracker = quiet_tracker();
     let quiet = {

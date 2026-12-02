@@ -147,6 +147,9 @@ fn state_dir() -> Option<std::path::PathBuf> {
 fn stale_check() {
     let Some(dir) = state_dir() else { return };
     let spawned = std::thread::Builder::new().name("taskbar-stale-check".into()).spawn(move || {
+        // Explorer's auto-hide, turned on while the hide was wanted, goes back to the user's value (the hide was turned off while
+        // rustyfiles was not running)
+        rf_win::taskbar_autohide::release(&dir);
         if !taskbar_hide::stale_record_present(&dir) {
             return;
         }
@@ -171,6 +174,10 @@ fn start(cx: &mut App) {
     // The bottom edge waits for the dock's word: a hider that starts before the dock has said what its band is would give the whole
     // monitor to maximised windows over the dock and set the work area a second time when the band arrives.
     let band = current_band();
+    // Explorer's own auto-hide too, so that at the next sign-in its taskbar is out of sight before rustyfiles has started
+    // (`rf_win::taskbar_autohide`; a message to Explorer, so off the interface thread)
+    let dir = state_dir.clone();
+    let _ = std::thread::Builder::new().name("taskbar-autohide".into()).spawn(move || rf_win::taskbar_autohide::engage(&dir));
     let cfg = Config { state_dir, guard_exe: taskbar_hide::guard_next_to_exe(), band_px: band.flatten(), band_known: band.is_some() };
     match TaskbarHider::start(cfg) {
         Ok(hider) => {
@@ -212,7 +219,14 @@ fn turn_off(cx: &mut App) {
     crate::dock::parts_status::note(Part::Taskbar, None);
     let Hiding { hider } = cx.remove_global::<Hiding>();
     hider.set_wanted(false);
-    std::thread::spawn(move || hider.stop(Duration::from_secs(5)));
+    let dir = state_dir();
+    std::thread::spawn(move || {
+        hider.stop(Duration::from_secs(5));
+        // and Explorer's auto-hide goes back to the user's own value
+        if let Some(dir) = dir {
+            rf_win::taskbar_autohide::release(&dir);
+        }
+    });
 }
 
 /// The host is shutting down: the taskbar is shown again before anything else is torn down. Waits for the thread for three seconds

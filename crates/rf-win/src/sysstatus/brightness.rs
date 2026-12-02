@@ -2,13 +2,12 @@
 //! display that does not answer is not in the panel; the others are. ([`open`] is the one display this module began with, kept for
 //! the probe and the tests.)
 //!
-//! WHICH DISPLAYS ANSWER (the user asked, 2026-11-15: "monitör parlaklığı ayarı sadece benim monitördemi çoğu genel monitörde mi
-//! çalışır?"). DDC/CI is a standard nearly every desktop monitor of the last fifteen years has, over DisplayPort, HDMI and DVI. It
+//! WHICH DISPLAYS ANSWER. DDC/CI is a standard nearly every desktop monitor of the last fifteen years has, over DisplayPort, HDMI and DVI. It
 //! is not there when the monitor's own menu has "DDC/CI" switched off, behind some KVM switches, docks and cheap adapters that do
 //! not pass it on, on most televisions, and on a LAPTOP'S OWN PANEL, which has no such channel at all. A laptop's panel is asked
 //! the way Windows' own brightness slider asks it instead: the display driver's backlight requests on the device `\\.\LCD`
 //! ([`Lcd`]). It is the first in the list when it answers. That path is written from the documented requests and has never been
-//! run on a laptop (the development PC is a desktop, where the device does not answer and nothing is listed for it).
+//! run on a laptop (on a desktop the device does not answer and nothing is listed for it).
 //!
 //! Brightness of the primary monitor through DDC/CI (`dxva2`: `GetMonitorBrightness` / `SetMonitorBrightness`). It is the one
 //! documented way for a desktop monitor; it needs no administrator rights. A laptop's own panel does not answer DDC/CI (it is driven

@@ -37,7 +37,7 @@ pub struct Device {
 /// The devices with what is known of each by its address: the battery it reports, whether it has sound.
 ///
 /// ONE ROW FOR ONE DEVICE. A phone (and many a headset) is listed twice by Windows, once as a classic device and once as a low
-/// energy one, with two names and the same address (seen on the development PC: "OzerO iPhone", not connected, and "4", connected,
+/// energy one, with two names and the same address (seen with "Alex's iPhone", not connected, and "4", connected,
 /// both with the phone's battery). Two entries of one address are one device: connected if either is, under the longer of the two
 /// names (the short one is what the low energy side happens to call itself), where the first of them stood.
 pub fn with_details(mut devices: Vec<Device>, addresses: &[(String, String)], batteries: &[(String, u8)], audio: &[String]) -> Vec<Device> {
@@ -311,11 +311,11 @@ mod tests {
         let shown: Vec<(&str, Option<u8>, bool, bool)> = out.iter().map(|d| (d.name.as_str(), d.battery, d.audio, d.address.is_some())).collect();
         assert_eq!(shown, [("Fare", Some(49), false, true), ("Klavye", None, false, false), ("Kulaklık", None, true, true)]);
         // a phone that Windows lists twice (classic and low energy, one address): one row, connected, under its longer name
-        let twice = devices_of(names(&["OzerO iPhone", "Klavye"]), &names(&["4"]));
-        let phone = vec![("4".to_string(), "AABBCCDDEEFF".to_string()), ("OzerO iPhone".to_string(), "AABBCCDDEEFF".to_string())];
+        let twice = devices_of(names(&["Alex's iPhone", "Klavye"]), &names(&["4"]));
+        let phone = vec![("4".to_string(), "AABBCCDDEEFF".to_string()), ("Alex's iPhone".to_string(), "AABBCCDDEEFF".to_string())];
         let out = with_details(twice, &phone, &[("AABBCCDDEEFF".to_string(), 49)], &[]);
         let shown: Vec<(&str, bool, Option<u8>)> = out.iter().map(|d| (d.name.as_str(), d.connected, d.battery)).collect();
-        assert_eq!(shown, [("OzerO iPhone", true, Some(49)), ("Klavye", false, None)]);
+        assert_eq!(shown, [("Alex's iPhone", true, Some(49)), ("Klavye", false, None)]);
         // two devices without an address are two devices, whatever their names
         let none = with_details(devices_of(names(&["a", "b"]), &[]), &[], &[], &[]);
         assert_eq!(none.len(), 2);

@@ -245,7 +245,7 @@ pub fn to_device(r: [f32; 4], scale: f32) -> [f32; 4] {
 
 /// An icon's left edge and side moved onto whole device pixels (dock units in and out; `unit` is device px per dock unit).
 ///
-/// WHY (the user, 2026-11-28: the dock's icons seem to tremble while they grow and shrink): the toolkit rounds a picture's left and
+/// WHY (the dock's icons seemed to tremble while they grow and shrink): the toolkit rounds a picture's left and
 /// right edges to device pixels each on its own, so an icon whose box slides by fractions of a pixel (its neighbour grows) is drawn
 /// one pixel wider in one frame and one narrower in the next, a wobble of 3 % on a small dock's 36 px icon. Here the side is rounded
 /// once and the left edge once, so the toolkit's rounding finds nothing to change and the side only ever follows the size.

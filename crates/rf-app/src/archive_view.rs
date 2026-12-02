@@ -45,6 +45,21 @@ pub fn may_be_archive_name(p: &Path) -> bool {
     is_browsable_by_name(p) || lower_name(p).ends_with(".001")
 }
 
+/// Whether a change to `name` (a file in the archive's own folder) can have changed the contents of `archive`: the archive file
+/// itself, or any volume of a split set (`backup.7z.001`, `backup.7z.002`, …: the first one names the set, the others carry its
+/// parts). Pure: the folder view's watcher asks it for every changed name.
+pub fn is_change_of(archive: &Path, name: &str) -> bool {
+    let a = lower_name(archive);
+    let n = name.to_lowercase();
+    if n == a {
+        return true;
+    }
+    match a.strip_suffix("001").filter(|p| p.ends_with('.')) {
+        Some(prefix) => n.len() == prefix.len() + 3 && n.starts_with(prefix) && n[prefix.len()..].bytes().all(|b| b.is_ascii_digit()),
+        None => false,
+    }
+}
+
 /// WinRAR's Rar.exe (looked up once; RAR creation needs it).
 pub fn winrar() -> Option<PathBuf> {
     static EXE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
@@ -110,50 +125,103 @@ pub fn needs_password_now(archive: &Path) -> bool {
     options(archive).password.is_none() && rf_archive::needs_password(archive).unwrap_or(false)
 }
 
+/// An operation of ours is rewriting `archive` right now (how many: a paste and a delete of one archive can run at once). A change
+/// notice in the middle of one says nothing about what the archive will hold — the file can even be unreadable while it is written —
+/// so the folder view's watcher waits for the end of it: [`finish_write`] reads the panes again itself.
+static WRITING: Mutex<Option<HashMap<PathBuf, usize>>> = Mutex::new(None);
+
+fn writing(archive: &Path, on: bool) {
+    let mut g = WRITING.lock().unwrap();
+    let m = g.get_or_insert_with(HashMap::new);
+    if on {
+        *m.entry(archive.to_path_buf()).or_insert(0) += 1;
+    } else if let Some(n) = m.get_mut(archive) {
+        *n -= 1;
+        if *n == 0 {
+            m.remove(archive);
+        }
+    }
+}
+
+/// Whether one of our operations is writing `archive` (the folder view's watcher asks before it reads a change notice as a change).
+pub fn is_writing(archive: &Path) -> bool {
+    WRITING.lock().unwrap().as_ref().is_some_and(|m| m.contains_key(archive))
+}
+
+/// The end of an operation that rewrote `archive`, on the UI thread and however it ended (a cancelled rewrite has changed some of
+/// it): the caches are forgotten and every pane showing the archive or a folder in it is read again. No change notice can be waited
+/// for there — the panes' path is the archive file's — and the archive's date may not even move.
+fn finish_write(archive: &Path, cx: &mut gpui_kit::App) {
+    writing(archive, false);
+    forget(archive);
+    crate::workspace::reread_archive(archive, cx);
+}
+
 /// Paste / drop into an archive's folder view: adds `sources` under `inner`.
 pub fn add_into(cx: &mut gpui_kit::App, archive: PathBuf, inner: PathBuf, sources: Vec<PathBuf>) {
     let title = format!("{} {} → {}", t!("Arşive ekleniyor:"), crate::i18n::items(sources.len()), rf_core::history::display_name(&archive));
     let inner_dir = inner.to_string_lossy().replace('\\', "/").trim_matches('/').to_string();
-    crate::status_center::start(cx, title, move |t| {
-        let cancel = t.cancel.clone();
-        let opts = options(&archive);
-        let mut prog = crate::status_center::archive_progress_pub(&t);
-        match rf_archive::add(&archive, &sources, &inner_dir, &opts, &mut prog, &|| cancel.load(std::sync::atomic::Ordering::Relaxed)) {
-            Ok(_) => Ok(true),
-            Err(e) if e.downcast_ref::<rf_archive::Cancelled>().is_some() => Ok(false),
-            Err(e) => Err(e),
-        }
-    });
+    let (started, done) = (archive.clone(), archive);
+    crate::status_center::start_with(
+        cx,
+        title,
+        move |t| {
+            writing(&started, true);
+            let cancel = t.cancel.clone();
+            let opts = options(&started);
+            let mut prog = crate::status_center::archive_progress_pub(&t);
+            match rf_archive::add(&started, &sources, &inner_dir, &opts, &mut prog, &|| cancel.load(std::sync::atomic::Ordering::Relaxed)) {
+                Ok(_) => Ok(true),
+                Err(e) if e.downcast_ref::<rf_archive::Cancelled>().is_some() => Ok(false),
+                Err(e) => Err(e),
+            }
+        },
+        Some(Box::new(move |_, cx| finish_write(&done, cx))),
+    );
 }
 
 /// F2 inside an archive: renames the entry (a folder renames everything below it).
 pub fn rename_inside(cx: &mut gpui_kit::App, archive: PathBuf, inner: String, new_name: String) {
     let title = format!("{} {} → {new_name}", t!("Arşivde yeniden adlandırılıyor:"), inner.rsplit('/').next().unwrap_or_default());
-    crate::status_center::start(cx, title, move |t| {
-        let cancel = t.cancel.clone();
-        let opts = options(&archive);
-        let mut prog = crate::status_center::archive_progress_pub(&t);
-        match rf_archive::rename(&archive, &inner, &new_name, &opts, &mut prog, &|| cancel.load(std::sync::atomic::Ordering::Relaxed)) {
-            Ok(_) => Ok(true),
-            Err(e) if e.downcast_ref::<rf_archive::Cancelled>().is_some() => Ok(false),
-            Err(e) => Err(e),
-        }
-    });
+    let (started, done) = (archive.clone(), archive);
+    crate::status_center::start_with(
+        cx,
+        title,
+        move |t| {
+            writing(&started, true);
+            let cancel = t.cancel.clone();
+            let opts = options(&started);
+            let mut prog = crate::status_center::archive_progress_pub(&t);
+            match rf_archive::rename(&started, &inner, &new_name, &opts, &mut prog, &|| cancel.load(std::sync::atomic::Ordering::Relaxed)) {
+                Ok(_) => Ok(true),
+                Err(e) if e.downcast_ref::<rf_archive::Cancelled>().is_some() => Ok(false),
+                Err(e) => Err(e),
+            }
+        },
+        Some(Box::new(move |_, cx| finish_write(&done, cx))),
+    );
 }
 
 /// "New folder" inside an archive.
 pub fn mkdir_inside(cx: &mut gpui_kit::App, archive: PathBuf, inner_dir: String, name: String) {
     let title = format!("{} {name}", t!("Arşivde klasör oluşturuluyor:"));
-    crate::status_center::start(cx, title, move |t| {
-        let cancel = t.cancel.clone();
-        let opts = options(&archive);
-        let mut prog = crate::status_center::archive_progress_pub(&t);
-        match rf_archive::create_dir(&archive, &inner_dir, &name, &opts, &mut prog, &|| cancel.load(std::sync::atomic::Ordering::Relaxed)) {
-            Ok(_) => Ok(true),
-            Err(e) if e.downcast_ref::<rf_archive::Cancelled>().is_some() => Ok(false),
-            Err(e) => Err(e),
-        }
-    });
+    let (started, done) = (archive.clone(), archive);
+    crate::status_center::start_with(
+        cx,
+        title,
+        move |t| {
+            writing(&started, true);
+            let cancel = t.cancel.clone();
+            let opts = options(&started);
+            let mut prog = crate::status_center::archive_progress_pub(&t);
+            match rf_archive::create_dir(&started, &inner_dir, &name, &opts, &mut prog, &|| cancel.load(std::sync::atomic::Ordering::Relaxed)) {
+                Ok(_) => Ok(true),
+                Err(e) if e.downcast_ref::<rf_archive::Cancelled>().is_some() => Ok(false),
+                Err(e) => Err(e),
+            }
+        },
+        Some(Box::new(move |_, cx| finish_write(&done, cx))),
+    );
 }
 
 /// `name`, `name (2)`, … — the first one not among `taken` (case-insensitive).
@@ -172,16 +240,23 @@ pub fn unique_name(base: &str, ext: &str, taken: &[String]) -> String {
 /// Delete inside an archive (selection of an archive's folder view).
 pub fn delete_inside(cx: &mut gpui_kit::App, archive: PathBuf, inners: Vec<String>) {
     let title = format!("{} {} ← {}", t!("Arşivden siliniyor:"), crate::i18n::items(inners.len()), rf_core::history::display_name(&archive));
-    crate::status_center::start(cx, title, move |t| {
-        let cancel = t.cancel.clone();
-        let opts = options(&archive);
-        let mut prog = crate::status_center::archive_progress_pub(&t);
-        match rf_archive::delete(&archive, &inners, &opts, &mut prog, &|| cancel.load(std::sync::atomic::Ordering::Relaxed)) {
-            Ok(_) => Ok(true),
-            Err(e) if e.downcast_ref::<rf_archive::Cancelled>().is_some() => Ok(false),
-            Err(e) => Err(e),
-        }
-    });
+    let (started, done) = (archive.clone(), archive);
+    crate::status_center::start_with(
+        cx,
+        title,
+        move |t| {
+            writing(&started, true);
+            let cancel = t.cancel.clone();
+            let opts = options(&started);
+            let mut prog = crate::status_center::archive_progress_pub(&t);
+            match rf_archive::delete(&started, &inners, &opts, &mut prog, &|| cancel.load(std::sync::atomic::Ordering::Relaxed)) {
+                Ok(_) => Ok(true),
+                Err(e) if e.downcast_ref::<rf_archive::Cancelled>().is_some() => Ok(false),
+                Err(e) => Err(e),
+            }
+        },
+        Some(Box::new(move |_, cx| finish_write(&done, cx))),
+    );
 }
 
 /// Asks for an archive's password; `then` runs once one was entered.
@@ -234,6 +309,22 @@ pub fn split_inside(path: &Path) -> Option<(PathBuf, PathBuf)> {
     split(path).filter(|(_, inner)| !inner.as_os_str().is_empty())
 }
 
+/// Whether `place` is `archive` itself or a folder inside it, told by the text of the paths (no disk access): the panes showing the
+/// archive and its folders are the ones that must be read again when it is rewritten.
+pub fn holds(archive: &Path, place: &Path) -> bool {
+    let a = rf_core::navtree::norm(archive);
+    let p = rf_core::navtree::norm(place);
+    p == a || (p.len() > a.len() && p.starts_with(&a) && p.as_bytes()[a.len()] == b'\\')
+}
+
+/// For a place inside an archive: the folder whose change notices matter and the archive file itself. A folder inside an archive has
+/// no directory handle of its own (its path exists only in the listing), so its own folder watches the archive file instead; a
+/// rewrite of that file is what changes what is in it. `None` for a plain folder. Asks the disk: call it off the UI thread.
+pub fn watch_plan(path: &Path) -> Option<(PathBuf, PathBuf)> {
+    let (archive, _) = split(path)?;
+    Some((archive.parent()?.to_path_buf(), archive))
+}
+
 type Listing = Arc<Vec<rf_archive::ArchiveEntry>>;
 
 static LISTINGS: Mutex<Option<HashMap<PathBuf, (i64, Listing)>>> = Mutex::new(None);
@@ -265,6 +356,18 @@ fn listing(archive: &Path) -> anyhow::Result<Listing> {
     }
     c.insert(archive.to_path_buf(), (m, l.clone()));
     Ok(l)
+}
+
+/// Drops what is cached for `archive`: its listing, and the copies of its members extracted for DirectLook and the preview pane. A
+/// rewrite of the archive must be read again even when its date did not move (a FAT drive keeps dates to two seconds, and a split
+/// set's volumes bring their own), and a copy kept by the old date shows the old bytes.
+pub fn forget(archive: &Path) {
+    if let Some(c) = LISTINGS.lock().unwrap().as_mut() {
+        c.remove(archive);
+    }
+    if let Some(c) = LOOK_COPIES.lock().unwrap().as_mut() {
+        c.retain(|(a, _, _), _| a != archive);
+    }
 }
 
 /// The entries directly inside `inner` (folders implied by deeper paths included).
@@ -544,6 +647,55 @@ mod tests {
         assert_eq!(pane_copy((64 << 20) + 1), PaneCopy::Rested);
         assert_eq!(pane_copy(1 << 30), PaneCopy::Rested);
         assert_eq!(pane_copy((1 << 30) + 1), PaneCopy::Asked);
+    }
+
+    /// A pane in the archive or in a folder of it is found again after a rewrite; one on a folder that only begins the same is not.
+    #[test]
+    fn a_place_in_an_archive_is_told_from_one_that_only_begins_the_same() {
+        let zip = Path::new(r"C:\data\paket.zip");
+        assert!(holds(zip, zip));
+        assert!(holds(zip, Path::new(r"c:\DATA\paket.zip\in\alt")));
+        assert!(!holds(zip, Path::new(r"C:\data\paket.zip2")));
+        assert!(!holds(zip, Path::new(r"C:\data\paket")));
+    }
+
+    /// A change of the archive file, or of any volume of a split set, is a change of its contents; a lookalike name is not.
+    #[test]
+    fn a_change_of_the_archive_or_any_volume_of_its_split_set_is_told() {
+        let zip = Path::new(r"C:\data\p.zip");
+        assert!(is_change_of(zip, "P.ZIP"));
+        assert!(!is_change_of(zip, "p.zip.part"));
+        let set = Path::new(r"C:\data\p.7z.001");
+        assert!(is_change_of(set, "p.7z.001"));
+        assert!(is_change_of(set, "p.7z.002"));
+        assert!(!is_change_of(set, "p.7z.01"));
+        assert!(!is_change_of(set, "p.7z.0001"));
+        assert!(!is_change_of(set, "p.7z.002.tmp"));
+    }
+
+    /// A rewrite that keeps the archive's date (a FAT drive's dates are two seconds coarse) must still be read again: an operation
+    /// forgets the cached listing instead of trusting the date.
+    #[test]
+    fn forgetting_an_archive_drops_the_listing_it_cached() {
+        let base = std::env::temp_dir().join(format!("rf-av-forget-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let one = base.join("bir.txt");
+        std::fs::write(&one, b"1").unwrap();
+        let zip = base.join("p.zip");
+        rf_archive::compress(&[one], &zip, rf_archive::Format::Zip, 5, &mut |_| {}, &|| false).unwrap();
+        let names = |es: Vec<Entry>| es.into_iter().map(|e| e.name.to_string()).collect::<Vec<_>>();
+        assert_eq!(names(list_inside(&zip, Path::new("")).unwrap()), ["bir.txt"]);
+        let date = std::fs::metadata(&zip).unwrap().modified().unwrap();
+        let two = base.join("iki.txt");
+        std::fs::write(&two, b"2").unwrap();
+        rf_archive::add(&zip, &[two], "", &rf_archive::Options::default(), &mut |_| {}, &|| false).unwrap();
+        // back to the date the first listing was kept by
+        std::fs::OpenOptions::new().write(true).open(&zip).unwrap().set_times(std::fs::FileTimes::new().set_modified(date)).unwrap();
+        assert_eq!(names(list_inside(&zip, Path::new("")).unwrap()), ["bir.txt"], "the date says nothing has changed");
+        forget(&zip);
+        assert_eq!(names(list_inside(&zip, Path::new("")).unwrap()), ["bir.txt", "iki.txt"]);
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     /// #11: a .zip file itself is not an item inside an archive (deleting it asked to delete ""

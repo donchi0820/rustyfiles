@@ -2461,18 +2461,6 @@
   "en": "Flattening:"
  },
  {
-  "id": "ea90d596",
-  "key": "Dosya Gezgini'nden hızlı",
-  "tr": "Dosya Gezgini'nden hızlı",
-  "en": "faster than File Explorer"
- },
- {
-  "id": "2f2eee11",
-  "key": "Dosya Gezgini kadar hızlı",
-  "tr": "Dosya Gezgini kadar hızlı",
-  "en": "as fast as File Explorer"
- },
- {
   "id": "3c9ad0a5",
   "key": "işlemci süresi",
   "tr": "işlemci süresi",
@@ -2609,12 +2597,6 @@
   "key": "{n} özel bellek",
   "tr": "{n} özel bellek",
   "en": "{n} private memory"
- },
- {
-  "id": "679a756e",
-  "key": "{test}: klasörün açılması",
-  "tr": "{test}: klasörün açılması",
-  "en": "{test}: opening the folder"
  },
  {
   "id": "bbd838dd",
@@ -4982,12 +4964,6 @@
   "en": "Type this in the address bar to go to the folder:"
  },
  {
-  "id": "3582acb6",
-  "key": "Adres çubuğuna @ad yazarak klasöre gidin. Eklemek için bir klasöre sağ tıklayıp \"Takma ad ver…\" seçin.",
-  "tr": "Adres çubuğuna @ad yazarak klasöre gidin. Eklemek için bir klasöre sağ tıklayıp \"Takma ad ver…\" seçin.",
-  "en": "Type @name in the address bar to go to a folder. To add one, right-click a folder and choose \"Add alias…\"."
- },
- {
   "id": "3803cdbb",
   "key": "Ad boş olamaz ve \\ ya da / içeremez",
   "tr": "Ad boş olamaz ve \\ ya da / içeremez",
@@ -6534,12 +6510,6 @@
   "key": "Uygulamanın kendi yüzeylerinin camın üstündeki örtüsü. En solda örtü yoktur; yazılar zor okunabilir.",
   "tr": "Uygulamanın kendi yüzeylerinin camın üstündeki örtüsü. En solda örtü yoktur; yazılar zor okunabilir.",
   "en": "How strongly the app's own surfaces cover the glass. At the far left there is no cover and text can be hard to read."
- },
- {
-  "id": "95b197bb",
-  "key": "HyperGlass (deneysel)",
-  "tr": "HyperGlass (deneysel)",
-  "en": "HyperGlass (experimental)"
  },
  {
   "id": "0709f168",
@@ -8930,12 +8900,6 @@
   "en": "Follow Windows' setting"
  },
  {
-  "id": "8db74511",
-  "key": "Masaüstü, Explorer'ın masaüstünün üstüne rustyfiles'ın çizdiği masaüstüdür: duvar kâğıdınız, simgeleriniz, sürükle-bırak ve menüler. Deneyseldir ve varsayılan olarak kapalıdır.",
-  "tr": "Masaüstü, Explorer'ın masaüstünün üstüne rustyfiles'ın çizdiği masaüstüdür: duvar kâğıdınız, simgeleriniz, sürükle-bırak ve menüler. Deneyseldir ve varsayılan olarak kapalıdır.",
-  "en": "The desktop is the one rustyfiles draws over Explorer's: your wallpaper, your icons, drag and drop and menus. It is experimental and off by default."
- },
- {
   "id": "edda4d66",
   "key": "Windows'un ayarları yalnızca okunur, hiçbir zaman değiştirilmez. \"Windows ayarını izle\" seçiliyken simge Windows'un kendi ayarına göre görünür; \"Göster\" ve \"Gizle\" yalnızca rustyfiles masaüstünü etkiler, Explorer'ın masaüstüne dokunmaz.",
   "tr": "Windows'un ayarları yalnızca okunur, hiçbir zaman değiştirilmez. \"Windows ayarını izle\" seçiliyken simge Windows'un kendi ayarına göre görünür; \"Göster\" ve \"Gizle\" yalnızca rustyfiles masaüstünü etkiler, Explorer'ın masaüstüne dokunmaz.",
@@ -9512,12 +9476,6 @@
   "en": "The settings file holds these off, so they are not running:"
  },
  {
-  "id": "59a78ffe",
-  "key": "rustyfiles Dock'unu kullan (deneysel)",
-  "tr": "rustyfiles Dock'unu kullan (deneysel)",
-  "en": "Use the rustyfiles Dock (experimental)"
- },
- {
   "id": "54113b92",
   "key": "Başlat, arama ve denetim merkeziyle ekranın altında üç yüzen ada.\nKendi masaüstümüz (duvar kâğıdı ve simgeler), Explorer'ınkinin üstünde.\nProgramların tepsi simgeleri Dock'ta.\nDock çalıştığı sürece Windows görev çubuğu gizlenir; Dock durunca geri gelir.\nWindows tuşu ve Alt+Tab, Windows'unkini değil rustyfiles'ınkini açar.",
   "tr": "Başlat, arama ve denetim merkeziyle ekranın altında üç yüzen ada.\nKendi masaüstümüz (duvar kâğıdı ve simgeler), Explorer'ınkinin üstünde.\nProgramların tepsi simgeleri Dock'ta.\nDock çalıştığı sürece Windows görev çubuğu gizlenir; Dock durunca geri gelir.\nWindows tuşu ve Alt+Tab, Windows'unkini değil rustyfiles'ınkini açar.",
@@ -9594,12 +9552,6 @@
   "key": "Diğer parçalar çalışmaya devam ediyor.",
   "tr": "Diğer parçalar çalışmaya devam ediyor.",
   "en": "The other parts keep running."
- },
- {
-  "id": "2294e85a",
-  "key": "Dock, ekranın altındaki üç yüzen adadır: Başlat ve arama, uygulamalar, sistem simgeleri ve saat. Tek anahtarla açılır ve gereken her şeyi birlikte getirir. Deneyseldir ve varsayılan olarak kapalıdır.",
-  "tr": "Dock, ekranın altındaki üç yüzen adadır: Başlat ve arama, uygulamalar, sistem simgeleri ve saat. Tek anahtarla açılır ve gereken her şeyi birlikte getirir. Deneyseldir ve varsayılan olarak kapalıdır.",
-  "en": "The dock is three floating islands at the bottom of the screen: Start and search, apps, system icons and the clock. One switch turns it on and brings everything it needs. It is experimental and off by default."
  },
  {
   "id": "a872ef8b",
@@ -11728,12 +11680,6 @@
   "tr": "Oturumu kaydet…",
   "en": "Save session…",
   "note": "a saved set of tabs (see \"Session\"): opens a box to name it"
- },
- {
-  "id": "63e26eeb",
-  "key": "Bu penceredeki sekmeler bu adla kaydedilir; sekme menüsündeki Oturum aç ile yeni bir pencerede açılır.",
-  "tr": "Bu penceredeki sekmeler bu adla kaydedilir; sekme menüsündeki Oturum aç ile yeni bir pencerede açılır.",
-  "en": "This window's tabs are saved under this name; Open session in the tab menu opens them in a new window."
  },
  {
   "id": "b34ec580",
@@ -14627,5 +14573,371 @@
   "tr": "Seed ediliyor",
   "en": "Seeding",
   "note": "a finished torrent that keeps uploading to other peers (BitTorrent 'seeding'); a status word in the downloads list"
+ },
+ {
+  "id": "61b74bec",
+  "key": "Boş bir klasörü",
+  "tr": "Boş bir klasörü",
+  "en": "Opens an empty folder"
+ },
+ {
+  "id": "ba4be124",
+  "key": "1.000 dosyalık bir klasörü",
+  "tr": "1.000 dosyalık bir klasörü",
+  "en": "Opens a 1,000-file folder"
+ },
+ {
+  "id": "edf2047c",
+  "key": "10.000 dosyalık bir klasörü",
+  "tr": "10.000 dosyalık bir klasörü",
+  "en": "Opens a 10,000-file folder"
+ },
+ {
+  "id": "d6e0e0a4",
+  "key": "100.000 dosyalık bir klasörü",
+  "tr": "100.000 dosyalık bir klasörü",
+  "en": "Opens a 100,000-file folder"
+ },
+ {
+  "id": "9f5199f6",
+  "key": "2.000 resimli bir klasörü",
+  "tr": "2.000 resimli bir klasörü",
+  "en": "Opens a folder of 2,000 pictures"
+ },
+ {
+  "id": "0242ad26",
+  "key": "Dosya Gezgini'nden {x} hızlı açar",
+  "tr": "Dosya Gezgini'nden {x} hızlı açar",
+  "en": "{x} faster than File Explorer"
+ },
+ {
+  "id": "4d8a48fb",
+  "key": "Dosya Gezgini kadar hızlı açar",
+  "tr": "Dosya Gezgini kadar hızlı açar",
+  "en": "as fast as File Explorer"
+ },
+ {
+  "id": "3723d54e",
+  "key": "{x} içinde açar",
+  "tr": "{x} içinde açar",
+  "en": "in {x}"
+ },
+ {
+  "id": "74ca1ac0",
+  "key": "kısa olan daha iyi",
+  "tr": "kısa olan daha iyi",
+  "en": "shorter is better"
+ },
+ {
+  "id": "7c68c733",
+  "key": "daha hızlı",
+  "tr": "daha hızlı",
+  "en": "faster"
+ },
+ {
+  "id": "0ed41bef",
+  "key": "bellek, klasör açıkken",
+  "tr": "bellek, klasör açıkken",
+  "en": "memory with the folder open"
+ },
+ {
+  "id": "fd64037a",
+  "key": "Dosya Gezgini'nin ölçüleri",
+  "tr": "Dosya Gezgini'nin ölçüleri",
+  "en": "File Explorer's measures"
+ },
+ {
+  "id": "593a37da",
+  "key": "Windows Dosya Gezgini görünümünde onun ölçüleri: listede ve kenar çubuğunda 12 piksel Segoe UI (açık temada siyah), Ayrıntılar satırları 28, kenar çubuğu satırları 32 piksel",
+  "tr": "Windows Dosya Gezgini görünümünde onun ölçüleri: listede ve kenar çubuğunda 12 piksel Segoe UI (açık temada siyah), Ayrıntılar satırları 28, kenar çubuğu satırları 32 piksel",
+  "en": "With the Windows File Explorer look, its measures: 12 px Segoe UI in the list and the sidebar (black in the light theme), Details rows 28 px apart, the sidebar's 32"
+ },
+ {
+  "id": "ba7eb970",
+  "key": "Kompakt menüler",
+  "tr": "Kompakt menüler",
+  "en": "Compact menus"
+ },
+ {
+  "id": "e6317cde",
+  "key": "Windows Dosya Gezgini görünümünde menüler Windows'un kendi menüsü boyutunda olur: daha sık satırlar ve 12 piksel yazı",
+  "tr": "Windows Dosya Gezgini görünümünde menüler Windows'un kendi menüsü boyutunda olur: daha sık satırlar ve 12 piksel yazı",
+  "en": "With the Windows File Explorer look, menus at the size of Windows' own: closer rows and 12 px text"
+ },
+ {
+  "id": "ada95c72",
+  "key": "Komut çubuğu yalnızca listenin üstünde",
+  "tr": "Komut çubuğu yalnızca listenin üstünde",
+  "en": "The command bar over the list only"
+ },
+ {
+  "id": "9fe834f1",
+  "key": "Windows Dosya Gezgini görünümünde komut çubuğu kenar çubuğunun üstüne uzanmaz, bu görünüm kapalıyken olduğu gibi yalnızca listenin üstünde durur",
+  "tr": "Windows Dosya Gezgini görünümünde komut çubuğu kenar çubuğunun üstüne uzanmaz, bu görünüm kapalıyken olduğu gibi yalnızca listenin üstünde durur",
+  "en": "With the Windows File Explorer look, the command bar doesn't run over the sidebar: it stands over the list only, as without that look"
+ },
+ {
+  "id": "d7cdaa85",
+  "key": "Komut çubuğunun yüksekliği",
+  "tr": "Komut çubuğunun yüksekliği",
+  "en": "Command bar height"
+ },
+ {
+  "id": "2f843bbd",
+  "key": "Görünümün kendi yüksekliği",
+  "tr": "Görünümün kendi yüksekliği",
+  "en": "The look's own"
+ },
+ {
+  "id": "06d97d2f",
+  "key": "Yer imleri çubuğu",
+  "tr": "Yer imleri çubuğu",
+  "en": "Bookmarks bar"
+ },
+ {
+  "id": "292d1545",
+  "key": "Adres çubuğunun altında, tarayıcılardaki gibi; tarayıcıların yer imi dosyalarını (HTML) içe ve dışa aktarır",
+  "tr": "Adres çubuğunun altında, tarayıcılardaki gibi; tarayıcıların yer imi dosyalarını (HTML) içe ve dışa aktarır",
+  "en": "Under the address bar, as in browsers; imports and exports browsers' bookmark files (HTML)"
+ },
+ {
+  "id": "44907765",
+  "key": "Sürüklenen yer imine yer açılsın",
+  "tr": "Sürüklenen yer imine yer açılsın",
+  "en": "Bookmarks make room for a dragged one"
+ },
+ {
+  "id": "b9f4dbfc",
+  "key": "Sürüklenen yer imi yeni yerini hemen alır, diğerleri kayar (tarayıcı sekmeleri gibi)",
+  "tr": "Sürüklenen yer imi yeni yerini hemen alır, diğerleri kayar (tarayıcı sekmeleri gibi)",
+  "en": "A dragged bookmark takes its new place as it moves, the others sliding aside (as browser tabs do)"
+ },
+ {
+  "id": "40fff69d",
+  "key": "Klasörleri saklamak için buraya sürükleyin ya da yer imlerini içe aktarmak için sağ tıklayın",
+  "tr": "Klasörleri saklamak için buraya sürükleyin ya da yer imlerini içe aktarmak için sağ tıklayın",
+  "en": "Drag folders here to keep them, or right-click to import bookmarks"
+ },
+ {
+  "id": "cbd4fb66",
+  "key": "{n} yer imi",
+  "tr": "{n} yer imi",
+  "en": "{n} bookmarks"
+ },
+ {
+  "id": "14173894",
+  "key": "Sola taşı",
+  "tr": "Sola taşı",
+  "en": "Move left"
+ },
+ {
+  "id": "ca9284e5",
+  "key": "Sağa taşı",
+  "tr": "Sağa taşı",
+  "en": "Move right"
+ },
+ {
+  "id": "af8ad394",
+  "key": "Çubuktan kaldır",
+  "tr": "Çubuktan kaldır",
+  "en": "Remove from the bar"
+ },
+ {
+  "id": "071dc5a4",
+  "key": "Bu klasörü çubuğa ekle",
+  "tr": "Bu klasörü çubuğa ekle",
+  "en": "Add this folder to the bar"
+ },
+ {
+  "id": "cdb193bd",
+  "key": "Yer imlerini içe aktar…",
+  "tr": "Yer imlerini içe aktar…",
+  "en": "Import bookmarks…"
+ },
+ {
+  "id": "08e92a8b",
+  "key": "Yer imlerini dışa aktar…",
+  "tr": "Yer imlerini dışa aktar…",
+  "en": "Export bookmarks…"
+ },
+ {
+  "id": "12e50803",
+  "key": "Yer imlerini içe aktar",
+  "tr": "Yer imlerini içe aktar",
+  "en": "Import bookmarks"
+ },
+ {
+  "id": "5557c455",
+  "key": "Yer imlerini dışa aktar",
+  "tr": "Yer imlerini dışa aktar",
+  "en": "Export bookmarks"
+ },
+ {
+  "id": "44effdaf",
+  "key": "Yer imleri (HTML)",
+  "tr": "Yer imleri (HTML)",
+  "en": "Bookmarks (HTML)"
+ },
+ {
+  "id": "c07ae3c4",
+  "key": "İçe aktarılanlar",
+  "tr": "İçe aktarılanlar",
+  "en": "Imported"
+ },
+ {
+  "id": "25320754",
+  "key": "Çubuğun yüksekliği",
+  "tr": "Çubuğun yüksekliği",
+  "en": "Bar height"
+ },
+ {
+  "id": "4744585d",
+  "key": "Otomatik, yazıya göre",
+  "tr": "Otomatik, yazıya göre",
+  "en": "Automatic, from the text"
+ },
+ {
+  "id": "ac50ef93",
+  "key": "Sekme satırı kadar",
+  "tr": "Sekme satırı kadar",
+  "en": "As the tab row"
+ },
+ {
+  "id": "dc9b73ff",
+  "key": "Yer imleri çubuğunu gizle",
+  "tr": "Yer imleri çubuğunu gizle",
+  "en": "Hide the bookmarks bar"
+ },
+ {
+  "id": "26613a51",
+  "key": "Menüyü önceden hazırla",
+  "tr": "Menüyü önceden hazırla",
+  "en": "Prepare the menu ahead"
+ },
+ {
+  "id": "5a6f6276",
+  "key": "İşaretçi bir öğenin üzerinde durunca menüsü arka planda hazırlanır; sağ tık onu hemen açar. Windows'un kabuk uzantıları sağ tıklanmayan öğeler için de çalışır.",
+  "tr": "İşaretçi bir öğenin üzerinde durunca menüsü arka planda hazırlanır; sağ tık onu hemen açar. Windows'un kabuk uzantıları sağ tıklanmayan öğeler için de çalışır.",
+  "en": "When the pointer rests on an item, its menu is built in the background, so that a right click opens it at once. Windows' shell extensions then run for items never right-clicked too."
+ },
+ {
+  "id": "7528216b",
+  "key": "Klasör boyutlarını Everything'den al",
+  "tr": "Klasör boyutlarını Everything'den al",
+  "en": "Folder sizes from Everything"
+ },
+ {
+  "id": "2da8c341",
+  "key": "Everything açıksa ve klasör boyutlarını dizinliyorsa (Seçenekler › Dizinler › Klasör boyutunu dizinle), klasör boyutları diski taramadan onun dizininden gelir. Everything'in bilmediği klasörler yalnızca «Klasör boyutlarını hesapla» açıkken ya da elle istendiğinde ölçülür.",
+  "tr": "Everything açıksa ve klasör boyutlarını dizinliyorsa (Seçenekler › Dizinler › Klasör boyutunu dizinle), klasör boyutları diski taramadan onun dizininden gelir. Everything'in bilmediği klasörler yalnızca «Klasör boyutlarını hesapla» açıkken ya da elle istendiğinde ölçülür.",
+  "en": "When Everything is running and indexes folder sizes (Options › Indexes › Index folder size), folder sizes come from its index, without walking the disk. Folders it does not know are measured only with \"Calculate folder sizes\" on, or when asked for."
+ },
+ {
+  "id": "8a268e45",
+  "key": "Bu penceredeki sekmeler bu adla kaydedilecek. Kaydedilen bir oturumu açmak için sekme menüsünden Oturum aç'ı seçin; yeni bir pencerede açılır.",
+  "tr": "Bu penceredeki sekmeler bu adla kaydedilecek. Kaydedilen bir oturumu açmak için sekme menüsünden Oturum aç'ı seçin; yeni bir pencerede açılır.",
+  "en": "The tabs in this window will be saved under this name. To open a saved session, choose Open session in the tab menu; it opens in a new window."
+ },
+ {
+  "id": "6f0823a3",
+  "key": "Bu adla kaydedilmiş bir oturum var. Üzerine yazmak için yeniden Kaydet'e basın.",
+  "tr": "Bu adla kaydedilmiş bir oturum var. Üzerine yazmak için yeniden Kaydet'e basın.",
+  "en": "A session with this name is already saved. Press Save again to replace it."
+ },
+ {
+  "id": "2f4ffabc",
+  "key": "Masaüstü, Explorer'ın masaüstünün üstüne rustyfiles'ın çizdiği masaüstüdür: duvar kâğıdınız, simgeleriniz, sürükle-bırak ve menüler. Varsayılan olarak kapalıdır.",
+  "tr": "Masaüstü, Explorer'ın masaüstünün üstüne rustyfiles'ın çizdiği masaüstüdür: duvar kâğıdınız, simgeleriniz, sürükle-bırak ve menüler. Varsayılan olarak kapalıdır.",
+  "en": "The desktop is the one rustyfiles draws over Explorer's: your wallpaper, your icons, drag and drop and menus. It is off by default."
+ },
+ {
+  "id": "0595b100",
+  "key": "rustyfiles Dock'unu kullan",
+  "tr": "rustyfiles Dock'unu kullan",
+  "en": "Use the rustyfiles Dock"
+ },
+ {
+  "id": "aed5a071",
+  "key": "Dock, ekranın altındaki üç yüzen adadır: Başlat ve arama, uygulamalar, sistem simgeleri ve saat. Tek anahtarla açılır ve gereken her şeyi birlikte getirir. Varsayılan olarak kapalıdır.",
+  "tr": "Dock, ekranın altındaki üç yüzen adadır: Başlat ve arama, uygulamalar, sistem simgeleri ve saat. Tek anahtarla açılır ve gereken her şeyi birlikte getirir. Varsayılan olarak kapalıdır.",
+  "en": "The dock is three floating islands at the bottom of the screen: Start and search, apps, system icons and the clock. One switch turns it on and brings everything it needs. It is off by default."
+ },
+ {
+  "id": "9a13c276",
+  "key": "Sabit disk (HDD)",
+  "tr": "Sabit disk (HDD)",
+  "en": "Hard disk (HDD)"
+ },
+ {
+  "id": "fee9f170",
+  "key": "SATA SSD",
+  "tr": "SATA SSD",
+  "en": "SATA SSD"
+ },
+ {
+  "id": "61f180c5",
+  "key": "NVMe SSD",
+  "tr": "NVMe SSD",
+  "en": "NVMe SSD"
+ },
+ {
+  "id": "f15e9dd4",
+  "key": "DRAM'siz NVMe SSD",
+  "tr": "DRAM'siz NVMe SSD",
+  "en": "DRAM-less NVMe SSD"
+ },
+ {
+  "id": "537e3910",
+  "key": "USB bellek, hafıza kartı",
+  "tr": "USB bellek, hafıza kartı",
+  "en": "USB stick, memory card"
+ },
+ {
+  "id": "cc929223",
+  "key": "Windows'un bildirdiği",
+  "tr": "Windows'un bildirdiği",
+  "en": "What Windows reports"
+ },
+ {
+  "id": "b580039f",
+  "key": "Kopyalamada disk türleri",
+  "tr": "Kopyalamada disk türleri",
+  "en": "Disk kinds for copying"
+ },
+ {
+  "id": "a9893b03",
+  "key": "Kopyalama motoru her sürücüde aynı anda kaç dosya kopyalayacağını diskin türüne göre seçer: dönen diskte tek tek, SSD'de birçoğunu birden. Otomatik, Windows'un bildirdiğini kullanır.",
+  "tr": "Kopyalama motoru her sürücüde aynı anda kaç dosya kopyalayacağını diskin türüne göre seçer: dönen diskte tek tek, SSD'de birçoğunu birden. Otomatik, Windows'un bildirdiğini kullanır.",
+  "en": "The copy engine chooses how many files it copies at once on each drive by the kind of disk: one at a time on a spinning disk, many on an SSD. Automatic uses what Windows reports."
+ },
+ {
+  "id": "7e55fbf3",
+  "key": "Windows bunu dönen bir disk olarak bildiriyor: aynı anda birden çok dosya kopyalamak kafayı dosyalar arasında gezdirir ve kopyaları çok yavaşlatabilir.",
+  "tr": "Windows bunu dönen bir disk olarak bildiriyor: aynı anda birden çok dosya kopyalamak kafayı dosyalar arasında gezdirir ve kopyaları çok yavaşlatabilir.",
+  "en": "Windows reports this as a spinning disk: copying several files at once makes its head jump between them and can slow copies down a lot."
+ },
+ {
+  "id": "ff28e1db",
+  "key": "Windows bunu DRAM'siz bir SSD olarak bildiriyor: büyük kopyalarda diskin önbelleği dolunca hız düşebilir.",
+  "tr": "Windows bunu DRAM'siz bir SSD olarak bildiriyor: büyük kopyalarda diskin önbelleği dolunca hız düşebilir.",
+  "en": "Windows reports this as a DRAM-less SSD: in big copies the speed can drop once the disk's cache is full."
+ },
+ {
+  "id": "c681d9b3",
+  "key": "Windows bunu dönen bir disk olarak bildirmiyor: dosyalar tek tek kopyalanır, kopyalar gereğinden yavaş olur.",
+  "tr": "Windows bunu dönen bir disk olarak bildirmiyor: dosyalar tek tek kopyalanır, kopyalar gereğinden yavaş olur.",
+  "en": "Windows doesn't report this as a spinning disk: files are copied one at a time, and copies are slower than they need to be."
+ },
+ {
+  "id": "e62dacfe",
+  "key": "Windows bu sürücüyü başka bir tür olarak bildiriyor; kopyalama hızı seçtiğiniz türe göre ayarlanır.",
+  "tr": "Windows bu sürücüyü başka bir tür olarak bildiriyor; kopyalama hızı seçtiğiniz türe göre ayarlanır.",
+  "en": "Windows reports this drive as another kind; copying is set up for the kind you chose."
+ },
+ {
+  "id": "7bd35446",
+  "key": "Adres çubuğuna @ad yazarak klasöre gidin. Eklemek için bir klasöre Shift basılıyken sağ tıklayıp \"Takma ad ver…\" seçin (ya da Ayarlar › Genel › Sağ tık menüsünde her zaman tüm komutlar).",
+  "tr": "Adres çubuğuna @ad yazarak klasöre gidin. Eklemek için bir klasöre Shift basılıyken sağ tıklayıp \"Takma ad ver…\" seçin (ya da Ayarlar › Genel › Sağ tık menüsünde her zaman tüm komutlar).",
+  "en": "Type @name in the address bar to go to a folder. To add one, right-click a folder with Shift held and choose \"Add alias…\" (or turn on Settings › General › Always every command in the right-click menu)."
  }
 ]

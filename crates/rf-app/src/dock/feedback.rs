@@ -1,5 +1,4 @@
-//! What the dock's icons do after a click, so that a click can be felt (a user's report: "docktaki geri bildirim az, tıkladım mı
-//! tıklamadım mı anlayamıyorum"). The press itself (the icon dips while the button is down) is `middle.rs`; this is what comes after:
+//! What the dock's icons do after a click, so that a click can be felt. The press itself (the icon dips while the button is down) is `middle.rs`; this is what comes after:
 //!
 //! * STARTING: a click that starts an app bounces its icon twice (softly, upwards, in place) and shows a pulsing mark under it, until the
 //!   app's first window is in the task list, the start fails, or ten seconds pass. A failed start shakes the icon once and leaves a red

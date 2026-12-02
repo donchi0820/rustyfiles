@@ -15,8 +15,7 @@
 //! worker thread per part for as long as the part's work takes. Switches: the keys follow the shell window by themselves (they act only
 //! where, without them, the keys would be dead); the work area follows the shell window the same way (it was opt-in by the variable
 //! until 0.9.8; WHY it is not any more: with Explorer closed, the strip its taskbar had reserved stays in the work area and nobody
-//! answers the dock's own registration, so the dock floated a taskbar's height above the bottom edge with a gap under it. Seen on the
-//! user's PC on 2026-11-23). It is the session's work area, never written to the profile, put back when the host ends, and Explorer
+//! answers the dock's own registration, so the dock floated a taskbar's height above the bottom edge with a gap under it. Seen in a real run on 2026-11-23). It is the session's work area, never written to the profile, put back when the host ends, and Explorer
 //! sets its own again when it comes back.
 
 use std::sync::Mutex;

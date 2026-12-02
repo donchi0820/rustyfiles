@@ -24,14 +24,24 @@ struct Fit {
     monitor: HMONITOR,
     monitor_rect: [i32; 4],
     own: u32,
+    monitor_sized_only: bool,
 }
 
 /// Asks every visible maximized window of the monitor that holds `to` (not this process's own) to take the place it has in the work
 /// area `to`, given that the monitor's work area was `from`. Queued (a program that hangs does not hold the caller); a window of a
 /// higher integrity level refuses and stays as it is. Call it on a per-monitor DPI aware thread: the rectangles are physical pixels.
 pub fn maximized_windows(from: [i32; 4], to: [i32; 4]) {
+    fit_windows(from, to, false);
+}
+
+/// Catch an ordinary maximized window that missed the quiet change or opened just after it.
+pub(crate) fn repair_maximized(work: [i32; 4]) {
+    fit_windows(work, work, true);
+}
+
+fn fit_windows(from: [i32; 4], to: [i32; 4], monitor_sized_only: bool) {
     let [left, top, right, bottom] = to;
-    let mut fit = Fit { from, to, monitor: HMONITOR::default(), monitor_rect: [0; 4], own: std::process::id() };
+    let mut fit = Fit { from, to, monitor: HMONITOR::default(), monitor_rect: [0; 4], own: std::process::id(), monitor_sized_only };
     // SAFETY: plain queries; `fit` outlives EnumWindows, which calls back on this thread.
     unsafe {
         fit.monitor = MonitorFromRect(&RECT { left, top, right, bottom }, MONITOR_DEFAULTTONULL);
@@ -58,7 +68,15 @@ unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
         if pid == fit.own || GetWindowRect(hwnd, &mut r).is_err() {
             return true.into();
         }
-        if let Some([l, t, rr, b]) = rf_shellguard::tbmodel::refit_maximized([r.left, r.top, r.right, r.bottom], fit.monitor_rect, fit.from, fit.to) {
+        let rect = [r.left, r.top, r.right, r.bottom];
+        if fit.monitor_sized_only && rect != fit.monitor_rect {
+            return true.into();
+        }
+        // An ordinary maximized window can fill the monitor exactly when Explorer loses the reserved band.
+        let ordinary = rect == fit.monitor_rect && crate::dock::fullscreen::window_info(hwnd).is_some_and(|fg| {
+            !fg.shell && !fg.own && (fg.maximized_frame || (fg.caption && !fg.uwp_frame && !fg.borderless_popup))
+        });
+        if let Some([l, t, rr, b]) = rf_shellguard::tbmodel::refit_maximized(rect, fit.monitor_rect, fit.from, fit.to, ordinary) {
             let _ = SetWindowPos(HWND(hwnd.0 as *mut c_void), None, l, t, rr - l, b - t, SWP_ASYNCWINDOWPOS | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
         }
         true.into()

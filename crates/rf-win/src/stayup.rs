@@ -1,6 +1,6 @@
 //! Windows of ours that must not stay minimized: the dock's islands and the desktop cover.
 //!
-//! A user's report: while another program worked on the screen (an assistant that drives the computer and puts every window away
+//! While another program worked on the screen (an assistant that drives the computer and puts every window away
 //! first) the dock and the desktop were gone, and nothing brought them back: the islands and the covers had been MINIMIZED like
 //! ordinary windows (they stood as 160 x 28 stubs at the bottom left, since they have no taskbar button). A taskbar and a desktop
 //! are not windows the user minimizes. So such a window refuses the minimize command of its own system menu, and when it finds

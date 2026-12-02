@@ -409,7 +409,7 @@ pub fn drop_lone_separator(items: &mut Vec<DockItem>) {
 
 /// Puts the running groups in the order they were FIRST SEEN in, whatever order they come in now. The task list comes in Z order
 /// (the active window first), so without this every click on a running app that is not pinned moved it to the front of the
-/// running ones and its neighbours shifted (a user's report: "discorda tıklayınca terminal ile yer değiştiriyor"). `seen` is the
+/// running ones and its neighbours shifted. `seen` is the
 /// island's memory: a group that is gone leaves it (and takes the end if it comes back, as on the taskbar), a new one joins at the
 /// end, several new ones in the order given.
 pub fn keep_order(seen: &mut Vec<String>, groups: Vec<(String, Vec<Task>)>) -> Vec<(String, Vec<Task>)> {

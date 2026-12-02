@@ -1,6 +1,6 @@
 //! The Start button's own menu: what a right click on the logo offers.
 //!
-//! A user's report: a right click on our Start button gave nothing, where Windows' gives its list of system tools ("Win+X"), and
+//! A right click on our Start button gave nothing, where Windows' gives its list of system tools ("Win+X"), and
 //! ours should be at least that. So it is that list and a little more: the tools Windows' own menu has (installed apps, power
 //! options, system, Device Manager, network connections, Disk Management, Computer Management, Event Viewer, Terminal, Task
 //! Manager, Settings, Run), plus Services, the Control Panel and rustyfiles' own settings and file manager, and the power menu.

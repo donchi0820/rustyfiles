@@ -4,7 +4,7 @@
 //!
 //! THE DESIGN (logical px at full size): a card is 224 x 176: 10 px inside the card a 24 px row with the app's small icon, the title
 //! and, on the selected card, a close button at its right end; under it a 204 x 124 box for the picture. The row is ON TOP since
-//! 0.8.3 (the user: "sağ üst köşeye çarpı da koyabilirdin bence"): a button in the card's upper right corner cannot stand over the
+//! 0.8.3: a button in the card's upper right corner cannot stand over the
 //! picture, which DWM draws over everything of ours, so the corner has to be the row's, as in Windows' own switcher. Cards are 12 px apart and the panel keeps 24 px around them. Cards wrap into
 //! rows, the number of columns is the widest that fits and then evened out (12 windows are 2 rows of 6, not 10 and 2). The panel
 //! takes at most 92 % of the work area's width and 80 % of its height. Up to about 12 windows fit at full size on an ordinary

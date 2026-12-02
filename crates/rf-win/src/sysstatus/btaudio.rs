@@ -109,8 +109,8 @@ pub fn battery_levels() -> Vec<(String, u8)> {
 // ------------------------------------------------------------------ the version of the adapter
 
 /// The radio's LMP version (a byte), on the node of the Bluetooth adapter itself. It is not in Windows' published headers: it is the
-/// value Device Manager shows on the adapter's Advanced tab, and the one tools that tell a PC's Bluetooth version read (checked on the
-/// owner's PC, 2026-11-26: 13 on a Qualcomm FastConnect 7800, a Bluetooth 5.4 adapter).
+/// value Device Manager shows on the adapter's Advanced tab, and the one tools that tell a PC's Bluetooth version read (checked on a
+/// real PC: 13 on a Qualcomm FastConnect 7800, a Bluetooth 5.4 adapter).
 const LMP_VERSION: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0xa92f26ca_eda7_4b1d_9db2_27b68aa5a2eb), pid: 4 };
 
 /// The LMP version of the Bluetooth adapter that is there: the first node of the Bluetooth class that carries one.

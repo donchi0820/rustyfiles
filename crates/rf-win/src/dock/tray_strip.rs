@@ -263,7 +263,7 @@ pub fn drop_move(visible: &[usize], icon: usize, in_overflow: bool, target: Drop
         DropTarget::Overflow if in_overflow => None,
         // An icon dragged OUT of the panel and let go on the chevron is meant for the strip: it becomes the strip's last cell. Since
         // new icons start in the panel the strip is often empty, and an empty strip is only its padding wide: without this there was
-        // no place to drop the first icon (a user's report: icons could not be brought from the panel to the bar).
+        // no place to drop the first icon (icons could not be brought from the panel to the bar).
         DropTarget::Chevron if in_overflow => {
             let at = visible.len();
             Some((Dest::Strip, if cap > 0 { at.min(cap - 1) } else { at }))
@@ -275,8 +275,8 @@ pub fn drop_move(visible: &[usize], icon: usize, in_overflow: bool, target: Drop
 
 // ---------------------------------------------------------------- the overflow panel
 
-/// A cell of the panel and the picture in it, logical px. (The cell was 40: 20 px of nothing between two pictures. The user,
-/// 2026-11-23: "tray kutusunda simgeler daha sık olabilir, çok boşluk var aralarında". At 32 the gap is 12.)
+/// A cell of the panel and the picture in it, logical px. (The cell was 40: 20 px of nothing between two pictures. Too much room
+/// between the icons. At 32 the gap is 12.)
 pub const OVF_CELL: f32 = 32.0;
 pub const OVF_ICON: f32 = 20.0;
 /// Space between the panel's edge and its cells.
@@ -290,7 +290,7 @@ pub const OVF_EMPTY_H: f32 = 48.0;
 
 /// The size a program's tray picture is drawn at, logical px: its own pixels when they are close to the size wanted, else the size
 /// wanted. Programs give 16 px pictures (at 100 %), and the dock's size makes the place 12 to 24 px: scaled to 13.6 px such a
-/// picture is a blur (a user's report, with a picture: "does this icon look right at all?"), drawn at its own 16 px it is as sharp
+/// picture is a blur, drawn at its own 16 px it is as sharp
 /// as the program made it. A picture far from the size wanted (a 32 px one in a 14 px place) is still scaled.
 pub fn picture_size(wanted: f32, own_px: u32, scale: f32) -> f32 {
     let own = own_px as f32 / if scale > 0.0 { scale } else { 1.0 };
@@ -346,7 +346,7 @@ pub struct OvfLimits {
     /// The panel is at least this wide (0: as wide as its cells). It grows out of the right island's glass, which is as wide as
     /// the island: a panel narrower than that left the grown glass empty at one side (a user's picture: two rows of four icons at
     /// the right, nothing at the left). With this the panel has as many columns as that width holds, whatever the number of icons:
-    /// the cells keep their size and their places, and more icons make the panel HIGHER (the user: the icons' size must be fixed,
+    /// the cells keep their size and their places, and more icons make the panel HIGHER (the icons' size is fixed,
     /// the height grows with their number).
     pub min_w: f32,
 }

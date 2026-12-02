@@ -8,7 +8,7 @@
 //!   sees in Windows' display settings). The primary monitor's dock is the dock the process always had (the "home" dock) and is not in
 //!   the list. One monitor, or the switch off, is an empty list: exactly the single dock of before.
 //! * WHAT A DOCK HOLDS ([`content`]): the primary monitor's dock holds everything it always held. A secondary monitor's dock holds the
-//!   same three islands with these differences, which are the product owner's choices: no weather on the left, no tray strip, network
+//!   same three islands with these differences, which are design choices: no weather on the left, no tray strip, network
 //!   or volume on the right (they stay on the primary, as on Windows' secondary taskbars), and, on a monitor too narrow for all of
 //!   it, things give way in this order: the search field shrinks to a button, then the bell goes, then the middle island's icons
 //!   squeeze as they always did on a narrow screen (that last step is the layout's own, `layout::islands`).

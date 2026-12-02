@@ -1529,7 +1529,7 @@ fn hidden_for_fullscreen(told: bool, peek_until: Option<Instant>, now: Instant) 
 }
 
 /// The Windows key over a full-screen program (a game): the active monitor's dock comes back up, so that the Start panel has its
-/// island to sit above and grow from. The user: "oyundayken windows tuşuna basınca hala normal başlat açılıyor bizimki değil".
+/// island to sit above and grow from. 
 ///
 /// Until now our panels never opened over a full-screen program, and the keyboard layer left the Windows key to Windows there. Now
 /// the tap is ours there too, and this is the other half: the dock counts as not hidden for a moment ([`PEEK_FOR`]). In that time the
@@ -2294,7 +2294,7 @@ mod tests {
     #[test]
     fn a_dock_on_every_monitor_is_on_by_default_and_the_apps_are_on_every_dock() {
         let d = Prefs::of(&Settings::default());
-        assert!(d.all_monitors, "the user asked for it: on by default");
+        assert!(d.all_monitors, "on by default");
         assert_eq!(d.apps_where, crate::settings::DockAppsWhere::All);
         assert_eq!(d.apps_where.rule(), rf_win::dock::monitors::AppsWhere::Everywhere);
         assert_eq!(crate::settings::DockAppsWhere::Window.rule(), rf_win::dock::monitors::AppsWhere::WindowMonitor);

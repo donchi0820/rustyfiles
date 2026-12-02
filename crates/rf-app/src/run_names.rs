@@ -1,6 +1,6 @@
 //! Run commands for the search, and the second name an app is found by.
 //!
-//! A user's report: typing `cmd` into the dock's search found no Command Prompt (its display name on a Turkish Windows is
+//! Typing `cmd` into the dock's search found no Command Prompt (its display name on a Turkish Windows is
 //! "Komut İstemi", and apps were matched by their display name only), and `dxdiag` found nothing at all (it is no Start menu app).
 //! Windows' own search finds both. So:
 //!

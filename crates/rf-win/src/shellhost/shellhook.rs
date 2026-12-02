@@ -13,7 +13,7 @@
 //! THE TASK MANAGER WINDOW. The same thread holds a second hidden window and registers it with `SetTaskmanWindow` (user32, not in the
 //! documentation; Explorer registers its taskbar this way). WHY: Windows hides a minimized window only when the metrics say
 //! `ARW_HIDE` (`minimized.rs`) AND such a window is registered; with the metrics alone every minimized window stayed a small title bar
-//! at the bottom left (the user, 2026-11-23: "uygulamaları küçültünce sol alta gidiyor"). MEASURED on that PC with no Explorer and
+//! at the bottom left. MEASURED on a PC with no Explorer and
 //! `SM_ARRANGE` = 8: a window of our own minimized to (320, 1412); after `SetTaskmanWindow` on a hidden window, to (-32000, -32000);
 //! when that window was destroyed the registration was gone by itself. It is a window of its own, not the hook window, so that a
 //! shell message is not delivered twice to the window that acts on the keys. Nothing is registered when somebody else has one.
@@ -43,7 +43,7 @@ pub const HSHELL_GETMINRECT: usize = 5;
 ///
 /// WHY: with no Explorer the minimize animation flies to wherever the shell says the window's button is. Once this host hid the
 /// minimized windows (the task manager window below), nobody answered that question any more and Windows minimized with no
-/// animation at all (the user, 2026-11-24: "küçültme animasyonu çalışmıyor").
+/// animation at all.
 static MIN_TARGETS: std::sync::Mutex<Vec<(u32, Vec<(isize, [i32; 4])>)>> = std::sync::Mutex::new(Vec::new());
 
 /// The island `island` says where its windows' icons are now (an empty list: it has none, or it is gone).

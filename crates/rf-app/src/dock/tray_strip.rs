@@ -650,7 +650,7 @@ pub fn strip_element(pal: Palette, cx: &App) -> Option<AnyElement> {
         .cursor_pointer()
         .when(chevron_hot, |d| d.bg(if target == Some(DropTarget::Chevron) { drop_bg } else { hover_bg }))
         .when(pressed == Some(Source::Chevron), |d| d.bg(press_bg))
-        .child(Icon::new(L::ChevronUp).size(px(14. * k)).text_color(pal.text_secondary().hsla()));
+        .child(Icon::new(L::ChevronUp).size(px(18. * k)).text_color(pal.text_secondary().hsla()));
     row = row.child(wire(chevron, Source::Chevron));
     Some(
         div()
@@ -947,7 +947,7 @@ fn finish_click(ps: &PressState, cursor: (i32, i32), cx: &mut App) {
     let kind = ts::pointer_click(ps.press.button, ps.press.count);
     deliver(icon, kind, cursor, cx);
     // What was chosen in the panel puts the panel away. A right click is not a choice yet: it asks the program for its menu, and the
-    // panel stays up while that menu is (the user: "bir ikona sağ tıklayınca ikon tepsisi kapanıyor").
+    // panel stays up while that menu is.
     if matches!(ps.source, Source::Overflow(_)) {
         if ts::asks_for_menu(kind) {
             super::panel::hold_for_menu(cx);

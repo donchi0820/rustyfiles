@@ -1,4 +1,4 @@
-//! Why `--dry-run` is safe to run on the user's PC, as tests.
+//! Why `--dry-run` is safe to run on a real PC, as tests.
 //!
 //! 1. The two source files it can reach (`dryrun.rs`, `winro.rs`) are scanned: no write, window,
 //!    process, hook, event or file-changing API name appears in them (comments are skipped), and the

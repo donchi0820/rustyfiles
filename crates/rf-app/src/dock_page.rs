@@ -133,7 +133,7 @@ pub(crate) fn size_desc() -> &'static str {
 
 /// The intro at the top of the page.
 pub(crate) fn intro() -> &'static str {
-    t!("Dock, ekranın altındaki üç yüzen adadır: Başlat ve arama, uygulamalar, sistem simgeleri ve saat. Tek anahtarla açılır ve gereken her şeyi birlikte getirir. Deneyseldir ve varsayılan olarak kapalıdır.")
+    t!("Dock, ekranın altındaki üç yüzen adadır: Başlat ve arama, uygulamalar, sistem simgeleri ve saat. Tek anahtarla açılır ve gereken her şeyi birlikte getirir. Varsayılan olarak kapalıdır.")
 }
 
 /// Every dock setting that has a control, in the order of the page.
@@ -985,13 +985,12 @@ mod tests {
     }
 
     #[test]
-    fn the_dock_switch_is_marked_experimental_and_every_text_has_its_english_pair() {
+    fn the_dock_switch_has_its_texts_and_every_text_has_its_english_pair() {
         while_turkish(|| {
             let en: HashSet<&str> = crate::i18n_en::EN.iter().map(|(k, _)| *k).collect();
             let has = |text: &str| en.contains(text);
             for e in entries() {
                 if e.field == "dock_enabled" {
-                    assert!(e.title.contains("(deneysel)"), "{} is experimental and must say so", e.field);
                     assert_eq!(e.title, parts::switch_title());
                     assert_eq!(e.desc, Some(parts::switch_description()));
                 }

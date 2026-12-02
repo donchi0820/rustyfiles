@@ -139,8 +139,7 @@ pub struct MiddleIsland {
     /// goes up, so the icon that was pressed is still under the pointer when the press ends and the click is not lost to the bell
     /// moving the icons about (a click is a press and a release on the same icon).
     frozen: Option<(f32, f32)>,
-    /// The icon a button is down on: it is drawn a little smaller and dimmer until the button is up, so a press can be seen (a user's
-    /// report: "tıkladım mı tıklamadım mı anlayamıyorum").
+    /// The icon a button is down on: it is drawn a little smaller and dimmer until the button is up, so a press can be seen.
     pressed_ix: Option<usize>,
     /// A refresh is running; a change that arrives meanwhile makes it run once more.
     refreshing: bool,
@@ -157,8 +156,8 @@ pub struct MiddleIsland {
     /// Counts the showings of a level: the timer that ends one ends only its own.
     vol_serial: u64,
     rest_items: Vec<(f32, f32)>,
-    /// What the minimize targets were last told for (see `tell_min_targets`): the glass's place and the unit; `None` asks for a telling.
-    min_told: Option<(i32, i32, i32, u32)>,
+    /// What the minimize targets were last told for: the glass's place, the unit and whether the dock is compact.
+    min_told: Option<(i32, i32, i32, u32, bool)>,
     /// The glass and the icons' boxes as they were drawn last (dock units, the window's coordinates): what a right click is told
     /// "empty glass" or "an icon" by.
     last_glass: [f32; 4],
@@ -653,16 +652,29 @@ impl MiddleIsland {
     /// Tells the shell hook where each window of this island's apps goes when it is minimized: its app's icon at rest, on the screen
     /// (`rf_win::shellhost::shellhook::set_min_targets`: with no Explorer, Windows asks the shell for that place and animates the
     /// window to it). Called on every frame, it does work only when the windows, the layout at rest or the glass's place changed.
-    fn tell_min_targets(&mut self, cx: &App) {
-        let Some(glass) = host::visible_glass_rect_on(self.mon, Kind::Middle, cx) else { return };
+    fn tell_min_targets(&mut self, rest_width: f32, sq: &rf_win::dock::thin::Squeeze, cx: &App) {
+        // Update the shell at the endpoints, not on every animation frame.
+        if sq.grow > 0.0 && !sq.is_full() && self.min_told.is_some() {
+            return;
+        }
+        let Some(mut glass) = host::visible_glass_rect_on(self.mon, Kind::Middle, cx) else { return };
         let unit = host::env_on(self.mon, cx).unit();
-        let now = (glass.left, glass.top, glass.bottom, unit.to_bits());
+        let thin = sq.grow == 0.0;
+        let now = (glass.left, glass.top, glass.bottom, unit.to_bits(), thin);
         if self.min_told == Some(now) {
             return;
         }
         self.min_told = Some(now);
+        let compact;
+        let spans = if thin {
+            compact = sq.compact_frame(&Frame::at_rest(&self.rest_items, rest_width), &self.slots);
+            glass.top = glass.bottom - rf_win::dock::layout::px(rf_win::dock::thin::THIN_HEIGHT, unit);
+            &compact.spans
+        } else {
+            &self.rest_items
+        };
         let mut targets = Vec::new();
-        for (item, &(x, w)) in self.items.iter().zip(&self.rest_items) {
+        for (item, &(x, w)) in self.items.iter().zip(spans) {
             let DockItem::App(a) = item else { continue };
             let (left, right) = min_target_span(glass.left, x, w, unit);
             targets.extend(a.windows.iter().map(|&h| (h, [left, glass.top, right, glass.bottom])));
@@ -1000,8 +1012,7 @@ impl MiddleIsland {
             return true;
         }
         let now = self.now_ms();
-        // the magnification follows the icon in the hand as it follows the pointer (the owner: "docktaki ikonlarıda drag drop ile
-        // yerlerini değiştirirken olsun büyüme"); it was held where the button went down
+        // the magnification follows the icon in the hand as it follows the pointer; it was held where the button went down
         let bx = (f32::from(ev.position.x) - host::insets_on(self.mon, Kind::Middle, cx).margins[0]) / k;
         let bell_moved = self.pointer_x.is_none_or(|old| (old - bx).abs() > 0.25);
         self.pointer_x = Some(bx);
@@ -1240,6 +1251,8 @@ impl Render for MiddleIsland {
         let real = vw - ml - mr;
         let rest_width = if real > 0.0 { real.min(self.width()) } else { self.width() };
         let rest = plan::rest_layout(&self.slots, rest_width);
+        let thin_width = rest_width - rf_win::dock::thin::Squeeze::at(0.0).removed_width(&self.slots, &rest);
+        super::thin::set_entry_width(mon, thin_width * env.unit(), cx);
         // (a pressed button holds the sizes it went down with)
         let (pointer, height) = match self.frozen {
             Some((x, h)) => (Some(x), h),
@@ -1250,6 +1263,7 @@ impl Render for MiddleIsland {
         let height = sq.bell(height);
         let frame = match pointer {
             Some(x) if height > 0.0 && strength != magnify::Strength::Off => {
+                let x = sq.rest_pointer_x(x, rest_width, &self.slots, &rest);
                 magnify::frame(&self.slots, &rest, rest_width, x, height, strength, rest_width + 2.0 * inset.growth)
             }
             _ => Frame::at_rest(&rest, rest_width),
@@ -1262,7 +1276,7 @@ impl Render for MiddleIsland {
             self.min_told = None;
         }
         self.rest_items.clone_from(&rest);
-        self.tell_min_targets(cx);
+        self.tell_min_targets(rest_width, &sq, cx);
         // (what a drag measures the pointer against)
         self.last_slots.clone_from(&pic.items);
         // what a right click is judged by: the glass and the icons as they are drawn in this frame
@@ -1456,7 +1470,7 @@ impl Render for MiddleIsland {
                         // the app's name under it, at the icon's resting size (the name does not grow with the icon)
                         .when(labels && !held, |d| {
                             // (as wide as an icon and a little of the gap: two names never touch)
-                            let lw = ICON_REST + 2.0;
+                            let lw = rest[ix].1 * sq.icon + 2.0;
                             d.child(
                                 div()
                                     .absolute()
@@ -1497,8 +1511,7 @@ impl Render for MiddleIsland {
                         // files dragged from anywhere and let go on an app: the app opens them (issue 41); the icon takes the dock's
                         // quiet highlight while they are over it
                         .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(drop_fill))
-                        // files held over a running app bring its window forward after a moment, to be let go there (the owner, trying
-                        // it: "videoyu telegrama sürükledim telegram hiç öne gelmedi")
+                        // files held over a running app bring its window forward after a moment, to be let go there
                         .on_drag_move::<ExternalPaths>(cx.listener(move |me, ev: &DragMoveEvent<ExternalPaths>, _, cx| {
                             me.drag_over_icon(ix, ev.bounds.contains(&ev.event.position), cx)
                         }))
@@ -1570,8 +1583,7 @@ impl Render for MiddleIsland {
                             me.pointer_left(cx);
                         }
                     }))
-                    // files dragged over the dock: the icons grow under them as under the pointer (the owner: "sürükleme yaparken
-                    // büyüme animasyonu devam etsin")
+                    // files dragged over the dock: the icons grow under them as under the pointer
                     .on_drag_move::<ExternalPaths>(cx.listener(move |me, ev: &DragMoveEvent<ExternalPaths>, _, cx| {
                         if !ev.bounds.contains(&ev.event.position) {
                             if std::mem::take(&mut me.drag_over) {

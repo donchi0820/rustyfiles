@@ -13,7 +13,7 @@ use super::model::{IconBitmap, MAX_ICON_PX};
 /// moment it takes to shrink it to [`MAX_ICON_PX`].
 ///
 /// It was 512, on the thought that 256 x 256 is the largest icon Windows normally makes. Programs make bigger ones: an Electron
-/// app whose tray picture is one 1024 x 1024 PNG hands that over as it is (the owner's own app did, 2026-11-26), and its icon
+/// app whose tray picture is one 1024 x 1024 PNG hands that over as it is (a real app did), and its icon
 /// showed as a question mark, the stand-in for an icon with neither a picture nor a tip.
 pub const MAX_SOURCE_PX: u32 = 2048;
 

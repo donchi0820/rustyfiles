@@ -17,7 +17,7 @@ pub const APP_ID: &str = "velopack.rustyfiles";
 /// Whether a process started with this first argument may apply a waiting update as it starts. Velopack does that before any code
 /// of ours runs, and it ends every running rustyfiles process to do it.
 ///
-/// WHY NOT EVERY PROCESS (the updater's log on the user's PC, 2026-11-14: an update from 0.7.0 to 0.7.2 was applied by a process
+/// WHY NOT EVERY PROCESS (the updater's log: an update from 0.7.0 to 0.7.2 was applied by a process
 /// started with `--pick`, that is by another program's Open dialog; the dock, the picker, the quick search and the main app in the
 /// background are all started without the user asking for rustyfiles). Only a start the user means as "open rustyfiles" applies it:
 /// no argument, a folder or file to open, or a Settings page. Everything that begins with `--` otherwise is a side process (and
@@ -85,6 +85,10 @@ fn before_uninstall() {
     let none = Path::new("");
     let _ = rf_win::dialogs::set_start_with_windows_as("DirectLook", none, &[], false);
     let _ = rf_win::dialogs::set_start_with_windows(none, false);
+    // Explorer's auto-hide, if the Dock turned it on, back to the user's own value
+    if let Some(dir) = crate::settings::path().and_then(|p| p.parent().map(Path::to_path_buf)) {
+        rf_win::taskbar_autohide::release(&dir);
+    }
     // DirectLook holds its exe open
     rf_win::single_instance::send_to(&crate::look::ipc::app_name(), &crate::look::ipc::Msg::Quit.encode());
     std::thread::sleep(Duration::from_millis(500));
@@ -114,8 +118,7 @@ static STATE: Mutex<Option<State>> = Mutex::new(None);
 static IMPORTANT: Mutex<Option<String>> = Mutex::new(None);
 
 /// The mark that makes a release an important one: a line in its release notes on GitHub, an HTML comment, so nobody reading the
-/// notes sees it. WHY (the owner, 2026-11-17, the morning 0.8.6 left the dock empty: "güncelleme denetimine de önemli fix modu
-/// ekleyelim. bunun gibi önemli fixleri yayınlayınca önemli bir güncelleme olduğunu belirtsin uygulamada"): an update was always
+/// notes sees it. WHY (0.8.6 left the dock empty): an update was always
 /// announced the same quiet way, "ready, restart", which a fix for a broken dock should not be.
 pub const IMPORTANT_MARK: &str = "<!-- rustyfiles: important -->";
 

@@ -351,6 +351,12 @@ fn open_window(pipe: File, req: Request, cx: &mut App) {
             // stays above the app that asked, like its own dialog would
             rf_win::window::set_owner(hwnd, owner);
         }
+        if owner != 0 && rf_win::window::owner_chain_topmost(owner) {
+            // the app's window is "always on top" (Prism's Download File dialog): a normal window, however far forward, stays under
+            // it. Windows' own dialog would be topmost with its owner, so ours is too (it goes away with the picker).
+            let _ = rf_win::window::set_topmost(hwnd, true);
+            dialog_log("app picker: owner is always on top, picker made topmost");
+        }
         rf_win::window::bring_to_front(hwnd);
         if owner != 0 {
             // setting the owner did not move us above it (see raise_above_owner)

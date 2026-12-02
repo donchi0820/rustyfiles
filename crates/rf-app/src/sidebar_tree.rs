@@ -184,7 +184,7 @@ pub struct SidebarTree {
     goal: Option<Goal>,
     last_roots: Vec<(PathBuf, String, RootKind)>,
     /// Another row of the sidebar (a pinned folder, a drive) already shows the open folder as selected: the tree then draws no
-    /// selection and no mark of its own, so the sidebar never has two selected rows (the user's report).
+    /// selection and no mark of its own, so the sidebar never has two selected rows.
     shown_elsewhere: bool,
     /// Over glass the tree's selected row is the sidebar's glass lens, like the selected row of the sidebar's other sections (the
     /// engine draws the pill behind the scene; the row carries a probe that says where it is): the lens's key and the window, when
@@ -953,7 +953,7 @@ impl Render for SidebarTree {
         let now = self.now();
         if let Some(row) = self.model.take_scroll_target() {
             // The sidebar is never scrolled under the pointer: a click on a pinned folder, a drive or a tag is a navigation too, and
-            // following it by scrolling took the row the user had just clicked away from under the pointer (the user's report). The
+            // following it by scrolling took the row just clicked away from under the pointer. The
             // branch is still opened and the folder marked; it is scrolled to when the navigation came from somewhere else.
             let sidebar = self.scroll.bounds();
             if !sidebar.contains(&window.mouse_position()) {

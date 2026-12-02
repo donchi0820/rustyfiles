@@ -24,7 +24,7 @@
 //!   glass does not have) comes in with the growth ([`ViewFrame::wash_alpha`]), so there is no step in the tone at either end. The island's window is never activated and its region stays its own rectangle: a click on the logo
 //!   reaches the logo, whatever the panel's region is.
 //! * THE ISLAND'S ROW STAYS (`Stays::RowAndField`, the Start panel): the logo and the search field in its place, as the bottom row of
-//!   the grown glass. The field WIDENS with the glass, up to the row's right padding (the user asked for it) or to the pinned apps
+//!   the grown glass. The field WIDENS with the glass, up to the row's right padding or to the pinned apps
 //!   when the island holds them (they keep their place and take clicks; `grow_head.rs` has `pins_room`), and the weather, whose
 //!   room it takes, fades out at the start of the growth and comes back at the end of the way home (`grow_head.rs`). The
 //!   island's window is never activated, so it cannot take keys: the island does not draw its field meanwhile ([`island_fade`]) and
@@ -1033,7 +1033,7 @@ mod tests {
 
     #[test]
     fn the_setting_is_on_by_default_and_can_be_turned_off() {
-        assert!(Settings::default().dock_start_grow, "the user asked for it: on unless turned off");
+        assert!(Settings::default().dock_start_grow, "on unless turned off");
         assert!(Settings::parse_lenient_pub("theme = \"dark\"\n").unwrap().dock_start_grow);
         let on = Settings { dock_start_grow: false, ..Default::default() };
         let back = Settings::parse_lenient_pub(&toml::to_string_pretty(&on).unwrap()).unwrap();

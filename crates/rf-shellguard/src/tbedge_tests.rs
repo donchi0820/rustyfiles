@@ -16,7 +16,7 @@ const BAND: i32 = 78;
 const A: [i32; 4] = [0, 0, 2560, 1440];
 const B: [i32; 4] = [-1440, -200, 0, 2359];
 
-/// The user's PC: a 2560x1440 primary monitor with a 48 px taskbar on the bottom edge and the dock's 78 px band registered with
+/// A typical setup: a 2560x1440 primary monitor with a 48 px taskbar on the bottom edge and the dock's 78 px band registered with
 /// Explorer (work area 2560x1314), and a portrait monitor to its left with its own taskbar.
 fn world(dock_reserve: bool) -> (Controller, FakeWorld) {
     let band = dock_reserve.then_some(BAND);
@@ -241,6 +241,28 @@ fn settled() -> (Controller, FakeWorld) {
 }
 
 #[test]
+fn a_parked_taskbar_losing_the_entire_band_recovers_even_after_the_normal_throttle() {
+    let (mut c, mut w) = settled();
+    for _ in 0..8 {
+        w.monitors[0].work = [0, 0, 2560, 1392];
+        w.now += 1_000;
+        c.work_area_changed(&mut w);
+    }
+    w.desktop.borrow_mut().iter_mut().find(|x| x.class == PRIMARY).unwrap().rect = [0, 1438, 2560, 1486];
+    w.monitors[0].work = A;
+    c.tick(&mut w);
+    assert_eq!(work_a(&w), [0, 0, 2560, 1362]);
+
+    w.monitors[0].work = A;
+    w.now += 1_000;
+    c.tick(&mut w);
+    assert_eq!(work_a(&w), A, "repeated recovery is rate limited");
+    w.now += 1_001;
+    c.tick(&mut w);
+    assert_eq!(work_a(&w), [0, 0, 2560, 1362]);
+}
+
+#[test]
 fn switching_off_puts_things_back_in_a_fixed_order_and_the_dock_registers_its_band_again() {
     let (mut c, mut w) = settled();
     c.set_wanted(&mut w, false);
@@ -362,6 +384,46 @@ fn explorer_taking_the_strip_back_is_answered_a_few_times_and_then_left_alone() 
     w.now += 60_000;
     c.work_area_changed(&mut w);
     assert_eq!(work_a(&w), [0, 0, 2560, 1362]);
+}
+
+#[test]
+fn a_display_change_after_explorer_was_throttled_sets_the_work_area_again_at_once() {
+    // The monitor is switched off and on: the sets around it used up the slots, and the new screen's work area (the taskbar strip
+    // reserved again) must not wait a minute for them to run out.
+    let (mut c, mut w) = settled();
+    for _ in 0..8 {
+        w.monitors[0].work = [0, 0, 2560, 1392];
+        w.now += 1_000;
+        c.work_area_changed(&mut w);
+    }
+    assert!(w.lines.iter().any(|l| l.contains("too often")));
+    w.monitors[0].work = [0, 0, 2560, 1392];
+    w.now += 1_000;
+    c.screens_changed(&mut w);
+    assert_eq!(work_a(&w), [0, 0, 2560, 1362]);
+    // Explorer recomputing after it is still answered, and still limited
+    let before = w.work_sets.len();
+    for _ in 0..8 {
+        w.monitors[0].work = [0, 0, 2560, 1392];
+        w.now += 1_000;
+        c.work_area_changed(&mut w);
+    }
+    assert_eq!(w.work_sets.len(), before + 3, "{:?}", w.work_sets);
+}
+
+#[test]
+fn the_look_again_after_an_explorer_restart_does_not_free_the_throttle() {
+    let (mut c, mut w) = settled();
+    for _ in 0..8 {
+        w.monitors[0].work = [0, 0, 2560, 1392];
+        w.now += 1_000;
+        c.work_area_changed(&mut w);
+    }
+    let before = w.work_sets.len();
+    w.monitors[0].work = [0, 0, 2560, 1392];
+    w.now += 700;
+    c.displays_changed(&mut w);
+    assert_eq!(w.work_sets.len(), before, "{:?}", w.work_sets);
 }
 
 #[test]

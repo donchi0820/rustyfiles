@@ -180,7 +180,7 @@ fn backup_key(classes_root: &str) -> String {
 }
 
 /// Puts our command in the place of another program's folder handler (`Directory\shell`), keeping its values to be put back by
-/// [`disable`]. The user asked for it: "use rustyfiles anyway".
+/// [`disable`]. This is what the "use rustyfiles anyway" choice does.
 pub fn take_over_folders(exe: &str, classes_root: &str) -> anyhow::Result<()> {
     let base = CURRENT_USER.create(classes_root)?;
     let shell = base.create(r"Directory\shell")?;

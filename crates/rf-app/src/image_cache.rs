@@ -955,7 +955,6 @@ mod tests {
         let doc = Entry::new("a.txt", EntryKind::File, 1, 0, 0, 0x21);
         let pic = Entry::new("a.jpg", EntryKind::File, 1, 0, 0, 0x21);
         let legacy = IconThemePref::Legacy;
-        let dir = Path::new(r"C:\");
         assert!(crate::icon_theme::image(legacy, "", crate::icons::category(&doc), &doc.ext, 16).is_none());
         assert!(crate::icon_theme::image(legacy, "", crate::icons::category(&pic), &pic.ext, 16).is_none());
     }
