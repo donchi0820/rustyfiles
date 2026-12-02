@@ -2394,6 +2394,11 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         move || {
             let shown = |k: &str| !hidden.iter().any(|h| h == k);
             vec![
+                // (this fork: this computer's drives and devices as a tree, `workspace::pc_tree`)
+                sub(&pp, "PC", Some(crate::i18n::fork("This computer's drives and devices, as a tree", "この PC のドライブとデバイスをツリーで表示")), switch("sb-pc", &pp, shown("pc"), {
+                    let on = shown("pc");
+                    move |_, cx| settings::update(cx, |s| show_section(s, "pc", !on))
+                })),
                 sub(&pp, t!("Sürücüler"), None, switch("sb-drives", &pp, shown("drives"), {
                     let on = shown("drives");
                     move |_, cx| settings::update(cx, |s| show_section(s, "drives", !on))

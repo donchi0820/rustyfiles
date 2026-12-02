@@ -10,8 +10,8 @@ use std::collections::BTreeMap;
 use std::sync::RwLock;
 
 /// The sections that can be moved and folded, in their usual order. The pinned folders and the folder tree stay above them,
-/// the Recycle Bin and Settings below.
-pub const SECTIONS: [&str; 6] = ["drives", "devices", "cloud", "libraries", "network", "tags"];
+/// the Recycle Bin and Settings below. ("pc": this computer's drives and devices as a tree, `workspace::pc_tree`.)
+pub const SECTIONS: [&str; 7] = ["pc", "drives", "devices", "cloud", "libraries", "network", "tags"];
 
 /// The pinned folders' section: it can be folded, not moved.
 pub const PINS: &str = "pins";
@@ -153,9 +153,9 @@ mod tests {
 
     #[test]
     fn saved_sections_come_first_and_the_others_keep_their_usual_order() {
-        assert_eq!(section_order(&s(&["tags", "cloud"])), ["tags", "cloud", "drives", "devices", "libraries", "network"]);
+        assert_eq!(section_order(&s(&["tags", "cloud"])), ["tags", "cloud", "pc", "drives", "devices", "libraries", "network"]);
         // a name that is no section, and one named twice
-        assert_eq!(section_order(&s(&["nothing", "network", "network", "pins"])), ["network", "drives", "devices", "cloud", "libraries", "tags"]);
+        assert_eq!(section_order(&s(&["nothing", "network", "network", "pins"])), ["network", "pc", "drives", "devices", "cloud", "libraries", "tags"]);
     }
 
     #[test]

@@ -21,6 +21,9 @@ use crate::theme::{self, Palette};
 // the sidebar's folder tree (setting `sidebar_tree`): the view and the window's hooks for it
 #[path = "sidebar_tree.rs"]
 pub(crate) mod sidebar_tree;
+// the PC section's tree of drives and devices (this fork's own, apart from the upstream's tree above)
+#[path = "pc_tree.rs"]
+pub(crate) mod pc_tree;
 // the preview pane under the file list (setting `preview_position` = bottom)
 #[path = "preview_dock.rs"]
 mod preview_dock;
@@ -95,6 +98,7 @@ fn section_title(key: &str, names: &std::collections::BTreeMap<String, String>) 
         return name.into();
     }
     match key {
+        "pc" => "PC",
         "pins" => t!("Sabitlenenler"),
         "drives" => t!("Sürücüler"),
         "devices" => t!("Cihazlar"),
@@ -308,6 +312,11 @@ pub struct Workspace {
     bookmark_drop: Option<bookmarks_bar::DropPreview>,
     /// The sidebar's folder tree (empty unless the setting is on).
     side_tree: sidebar_tree::Holder,
+    /// The PC section's tree (this fork: `pc_tree`), while that section is shown, and the window's ear for it.
+    pc_tree: Option<Entity<pc_tree::PcTree>>,
+    pc_tree_sub: Option<gpui_kit::Subscription>,
+    /// The rail's hover peek draws a second sidebar in the same frame: the tree is drawn once, in neither.
+    pc_tree_in_peek: bool,
     /// The libraries opened in the sidebar to their folders (Discussion 710), by their `.library-ms` file.
     open_libraries: std::collections::HashSet<PathBuf>,
     /// This window answers another app's Open/Save dialog (see `picker`).
@@ -515,15 +524,19 @@ pub(crate) fn reread_touched(touched: &rf_core::touched::Touched, cx: &mut App) 
     let dirs = touched.remote_dirs();
     for (_, ws) in list {
         let Some(ws) = ws.upgrade() else { continue };
-        let (views, tree) = {
+        let (views, tree, pc_tree) = {
             let w = ws.read(cx);
             let views: Vec<Entity<FolderView>> = w.tabs.iter().flat_map(|t| std::iter::once(t.left.clone()).chain(t.right.clone())).collect();
-            (views, w.side_tree.view())
+            (views, w.side_tree.view(), w.pc_tree.clone())
         };
         for v in views {
             v.update(cx, |v, cx| v.reread_touched(touched, cx));
         }
         if let Some(tree) = tree.filter(|_| !dirs.is_empty()) {
+            tree.update(cx, |t, cx| t.reread(&dirs, cx));
+        }
+        // (this fork's tree of the PC section, as the upstream's)
+        if let Some(tree) = pc_tree.filter(|_| !dirs.is_empty()) {
             tree.update(cx, |t, cx| t.reread(&dirs, cx));
         }
     }
@@ -1231,6 +1244,9 @@ impl Workspace {
             bookmark_rename: None,
             bookmark_drop: None,
             side_tree: Default::default(),
+            pc_tree: None,
+            pc_tree_sub: None,
+            pc_tree_in_peek: false,
             open_libraries: Default::default(),
             picker: None,
             picker_size_gen: 0,
@@ -5440,6 +5456,18 @@ impl Workspace {
         let path_key = |p: &Path| crate::sidebar_order::key_of(&p.to_string_lossy());
         // (a block: the section, its heading, its rows)
         let mut blocks: Vec<(&'static str, Option<AnyElement>, Vec<AnyElement>)> = Vec::new();
+        // This computer (this fork): its drives and its devices as one tree, each opened to its folders. A part of its own
+        // (`pc_tree`), apart from the upstream's folder tree. Not on the rail, which shows no tree.
+        if shown(pc_tree::SECTION) && !rail {
+            let mut sec: Vec<AnyElement> = Vec::new();
+            let sec_head = Some(self.section_heading(pc_tree::SECTION, section_ix(pc_tree::SECTION), heading_of(pc_tree::SECTION), rail, explorer_look, accent, cx));
+            if !is_folded(pc_tree::SECTION)
+                && let Some(tree) = self.pc_tree_row(&cur, shown_elsewhere, rail, cx)
+            {
+                sec.push(tree);
+            }
+            blocks.push((pc_tree::SECTION, sec_head, sec));
+        }
         // the user's own places of the Drives section, after the drives (issue 408)
         let drive_places: Vec<PathBuf> = if shown("drives") { cx.global::<crate::settings::Settings>().drive_places.clone() } else { Vec::new() };
         let drive_places = crate::sidebar_order::ordered(drive_places, &order_of("drive_places"), |p| path_key(p));
@@ -6877,6 +6905,7 @@ impl Render for Workspace {
         self.sidebar_lens = glass_on && !self.sidebar_rail;
         self.sidebar_lens_claimed.set(false);
         self.ensure_side_tree(window, cx);
+        self.ensure_pc_tree(window, cx);
         let sidebar = show_sidebar.then(|| self.render_sidebar(&p, cx));
         self.sidebar_lens = false;
         let plan = crate::glass::lens_plan(
@@ -6924,7 +6953,9 @@ impl Render for Workspace {
         let peek = (peek_wanted || self.rail_peek_closing).then(|| {
             self.sidebar_rail = false;
             self.set_tree_peek(true);
+            self.pc_tree_in_peek = true;
             let full = self.render_sidebar(&p, cx);
+            self.pc_tree_in_peek = false;
             self.set_tree_peek(false);
             self.sidebar_rail = true;
             let (full_w, opening, serial) = (self.sidebar_w, peek_wanted, self.rail_peek_serial);
