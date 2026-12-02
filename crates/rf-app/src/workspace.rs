@@ -108,8 +108,17 @@ fn section_title(key: &str, names: &std::collections::BTreeMap<String, String>) 
 
 /// The colour behind a section's heading, when its user gave it one: thinned out, so that the words on it stay readable.
 fn section_fill(key: &str, colors: &std::collections::BTreeMap<String, String>) -> Option<Hsla> {
+    section_tint(key, colors, 0.35)
+}
+
+/// The same colour behind the rows of the section, thinner still: the heading stands out on it.
+fn section_area_fill(key: &str, colors: &std::collections::BTreeMap<String, String>) -> Option<Hsla> {
+    section_tint(key, colors, 0.10)
+}
+
+fn section_tint(key: &str, colors: &std::collections::BTreeMap<String, String>, opacity: f32) -> Option<Hsla> {
     let c: Hsla = gpui_kit::rgb(crate::sidebar_order::color_of(colors.get(key)?)?).into();
-    Some(c.opacity(0.35))
+    Some(c.opacity(opacity))
 }
 
 /// The element id of a row's drag wrapper, by section.
@@ -5229,6 +5238,7 @@ impl Workspace {
             crate::places::pin_labels(&named)
         };
         let pinned = if pins_folded { Vec::new() } else { pinned };
+        let mut pin_rows: Vec<AnyElement> = Vec::new();
         for (i, f) in pinned.into_iter().enumerate() {
             let loc = Location::Path(f.path.clone());
             let active = cur == loc;
@@ -5237,7 +5247,7 @@ impl Workspace {
             let target_path = f.path.clone();
             let item = self.sidebar_item(("sb-pin", i).into(), f.icon, p.accent, title, loc, active, true, None, p, cx, crate::icon_theme::FOLDER_NAMES);
             // drag a pin onto another to reorder
-            head = head.child(
+            pin_rows.push(
                 div()
                     .id(("sb-pin-wrap", i))
                     .when(explorer_look, |d| d.flex_shrink_0())
@@ -5250,9 +5260,27 @@ impl Workspace {
                     // a bookmark dropped on a pin is pinned too
                     .drag_over::<bookmarks_bar::BookmarkDrag>(move |s, _, _, _| s.border_t_2().border_color(accent))
                     .on_drop(cx.listener(|this, d: &bookmarks_bar::BookmarkDrag, _, cx| this.pin_bookmark(d, cx)))
-                    .child(item),
+                    .child(item)
+                    .into_any_element(),
             );
         }
+        // (the pinned folders on one sheet of their heading's colour, as the rows of the sections below: this fork)
+        let pins_fill = {
+            let s = cx.global::<crate::settings::Settings>();
+            section_area_fill(crate::sidebar_order::PINS, &s.sidebar_section_colors).filter(|_| !rail && !pin_rows.is_empty())
+        };
+        head = match pins_fill {
+            Some(c) => head.child(
+                v_flex()
+                    .w_full()
+                    .when(!metrics, |d| d.gap_0p5())
+                    .when(explorer_look, |d| d.flex_shrink_0())
+                    .rounded(theme::RADIUS_SM)
+                    .bg(c)
+                    .children(pin_rows),
+            ),
+            None => head.children(pin_rows),
+        };
         // (the narrow rail has no header to say it in: there the row stays)
         if ext_drag && rail {
             head = head.child(
@@ -5318,15 +5346,17 @@ impl Workspace {
         let section_ix = |k: &str| section_sequence.iter().position(|s| *s == k).unwrap_or(0);
         let heading_of = |k: &'static str| header(section_title(k, &section_names), Some(is_folded(k)), section_fill(k, &section_colors));
         let path_key = |p: &Path| crate::sidebar_order::key_of(&p.to_string_lossy());
-        let mut blocks: Vec<(&'static str, Vec<AnyElement>)> = Vec::new();
+        // (a block: the section, its heading, its rows)
+        let mut blocks: Vec<(&'static str, Option<AnyElement>, Vec<AnyElement>)> = Vec::new();
         // the user's own places of the Drives section, after the drives (issue 408)
         let drive_places: Vec<PathBuf> = if shown("drives") { cx.global::<crate::settings::Settings>().drive_places.clone() } else { Vec::new() };
         let drive_places = crate::sidebar_order::ordered(drive_places, &order_of("drive_places"), |p| path_key(p));
         let space_numbers = cx.global::<crate::settings::Settings>().sidebar_drive_space;
         {
             let mut sec: Vec<AnyElement> = Vec::new();
+            let mut sec_head: Option<AnyElement> = None;
             if !drives.is_empty() || !drive_places.is_empty() {
-                sec.push(self.section_heading("drives", section_ix("drives"), heading_of("drives"), rail, explorer_look, accent, cx));
+                sec_head = Some(self.section_heading("drives", section_ix("drives"), heading_of("drives"), rail, explorer_look, accent, cx));
             }
             if !is_folded("drives") {
                 let keys = std::rc::Rc::new(drives.iter().map(places::drive_key).collect::<Vec<_>>());
@@ -5383,7 +5413,7 @@ impl Workspace {
                     sec.push(self.order_wrap("drive_places", i, path_key(&path), name, keys.clone(), row, accent, explorer_look, cx));
                 }
             }
-            blocks.push(("drives", sec));
+            blocks.push(("drives", sec_head, sec));
         }
         // phones and cameras under This PC (issue 49: "The phone also doesn't show up as a location in sidebar"); they are no roots of
         // the folder tree, so they are listed with the tree on too
@@ -5391,7 +5421,7 @@ impl Workspace {
         let devices = crate::sidebar_order::ordered(devices, &order_of("devices"), |d| crate::sidebar_order::key_of(&d.parsing));
         if !devices.is_empty() {
             let mut sec: Vec<AnyElement> = Vec::new();
-            sec.push(self.section_heading("devices", section_ix("devices"), heading_of("devices"), rail, explorer_look, accent, cx));
+            let sec_head = Some(self.section_heading("devices", section_ix("devices"), heading_of("devices"), rail, explorer_look, accent, cx));
             if !is_folded("devices") {
                 let keys = std::rc::Rc::new(devices.iter().map(|d| crate::sidebar_order::key_of(&d.parsing)).collect::<Vec<_>>());
                 for (i, d) in devices.into_iter().enumerate() {
@@ -5403,13 +5433,13 @@ impl Workspace {
                     sec.push(self.order_wrap("devices", i, crate::sidebar_order::key_of(&d.parsing), d.name.clone(), keys.clone(), row, accent, explorer_look, cx));
                 }
             }
-            blocks.push(("devices", sec));
+            blocks.push(("devices", sec_head, sec));
         }
         let cloud = visible_places(self.places.read(cx).cloud.clone(), &cx.global::<crate::settings::Settings>().hidden_places);
         let cloud = crate::sidebar_order::ordered(cloud, &order_of("cloud"), |c| path_key(&c.path));
         if !cloud.is_empty() && shown("cloud") {
             let mut sec: Vec<AnyElement> = Vec::new();
-            sec.push(self.section_heading("cloud", section_ix("cloud"), heading_of("cloud"), rail, explorer_look, accent, cx));
+            let sec_head = Some(self.section_heading("cloud", section_ix("cloud"), heading_of("cloud"), rail, explorer_look, accent, cx));
             if !is_folded("cloud") {
                 let keys = std::rc::Rc::new(cloud.iter().map(|c| path_key(&c.path)).collect::<Vec<_>>());
                 for (i, c) in cloud.into_iter().enumerate() {
@@ -5422,14 +5452,14 @@ impl Workspace {
                     sec.push(self.order_wrap("cloud", i, path_key(&c.path), title, keys.clone(), row, accent, explorer_look, cx));
                 }
             }
-            blocks.push(("cloud", sec));
+            blocks.push(("cloud", sec_head, sec));
         }
         let libraries = self.places.read(cx).libraries.clone();
         let libraries = crate::sidebar_order::ordered(libraries, &order_of("libraries"), |l| path_key(&l.file));
         // Libraries duplicate the pinned folders: off unless turned on in Settings
         if !libraries.is_empty() && cx.global::<crate::settings::Settings>().show_libraries {
             let mut sec: Vec<AnyElement> = Vec::new();
-            sec.push(self.section_heading("libraries", section_ix("libraries"), heading_of("libraries"), rail, explorer_look, accent, cx));
+            let sec_head = Some(self.section_heading("libraries", section_ix("libraries"), heading_of("libraries"), rail, explorer_look, accent, cx));
             let keys = std::rc::Rc::new(libraries.iter().map(|l| path_key(&l.file)).collect::<Vec<_>>());
             let libraries = if is_folded("libraries") { Vec::new() } else { libraries };
             for (i, l) in libraries.into_iter().enumerate() {
@@ -5473,13 +5503,13 @@ impl Workspace {
                     }
                 }
             }
-            blocks.push(("libraries", sec));
+            blocks.push(("libraries", sec_head, sec));
         }
         let network = self.places.read(cx).network.clone();
         let network = crate::sidebar_order::ordered(network, &order_of("network"), |n| path_key(&n.1));
         if shown("network") {
             let mut sec: Vec<AnyElement> = Vec::new();
-            sec.push(self.section_heading("network", section_ix("network"), heading_of("network"), rail, explorer_look, accent, cx));
+            let sec_head = Some(self.section_heading("network", section_ix("network"), heading_of("network"), rail, explorer_look, accent, cx));
             if !is_folded("network") {
                 // Windows' Network folder first: the computers on the network, each opening to its shares (issue 468: "I don't see
                 // Network like in Explorer. I see only network mapped drives")
@@ -5500,7 +5530,7 @@ impl Workspace {
                     sec.push(self.order_wrap("network", i, key, name, keys.clone(), row, accent, explorer_look, cx));
                 }
             }
-            blocks.push(("network", sec));
+            blocks.push(("network", sec_head, sec));
         }
         // The tags are known at once, the pins and drives above them a moment later: drawn before those, the coloured tag rows stood
         // at the top of the sidebar for the first 90 ms of a cold start and then jumped down (seen frame by frame:
@@ -5509,7 +5539,7 @@ impl Workspace {
         let tag_defs = crate::sidebar_order::ordered(tag_defs, &order_of("tags"), |d| d.id.to_string());
         if !tag_defs.is_empty() {
             let mut sec: Vec<AnyElement> = Vec::new();
-            sec.push(self.section_heading("tags", section_ix("tags"), heading_of("tags"), rail, explorer_look, accent, cx));
+            let sec_head = Some(self.section_heading("tags", section_ix("tags"), heading_of("tags"), rail, explorer_look, accent, cx));
             if !is_folded("tags") {
                 let keys = std::rc::Rc::new(tag_defs.iter().map(|d| d.id.to_string()).collect::<Vec<_>>());
                 for (i, d) in tag_defs.into_iter().enumerate() {
@@ -5522,11 +5552,26 @@ impl Workspace {
                     sec.push(self.order_wrap("tags", i, d.id.to_string(), name, keys.clone(), row, accent, explorer_look, cx));
                 }
             }
-            blocks.push(("tags", sec));
+            blocks.push(("tags", sec_head, sec));
         }
         for k in &section_sequence {
             if let Some(i) = blocks.iter().position(|b| b.0 == *k) {
-                col = col.children(blocks.swap_remove(i).1);
+                let (_, heading, rows) = blocks.swap_remove(i);
+                col = col.children(heading);
+                // the rows stand on one sheet of the heading's colour, the gaps between them too (not on the rail, which has
+                // lines for headings)
+                col = match section_area_fill(k, &section_colors).filter(|_| !rail && !rows.is_empty()) {
+                    Some(c) => col.child(
+                        v_flex()
+                            .w_full()
+                            .when(!metrics, |d| d.gap_0p5())
+                            .when(explorer_look, |d| d.flex_shrink_0())
+                            .rounded(theme::RADIUS_SM)
+                            .bg(c)
+                            .children(rows),
+                    ),
+                    None => col.children(rows),
+                };
             }
         }
         col = col.child(div().h_2().when(explorer_look, |d| d.flex_shrink_0()));
